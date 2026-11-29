@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { assertFarmCompatible, runClients } from './compatibility.ts';
 import { allocateQueued, FARM_DOWN, freeDevices, recordLease, UPLOAD_CUT, type Platform } from './farm.ts';
 import { startBootRelay, type BootRelay, type DeviceMode } from './relay.ts';
 import { configureTransfers, transfer } from './transfers.ts';
@@ -144,11 +145,22 @@ function validated(options: SimlockOptions) {
  * `.e2e/simlock-leases.json`, and released at the end of the run, when simlock wipes the device.
  */
 export function simlockDevices(options: SimlockOptions): DeviceProvider {
-    return createProvider(options, async () => (await import('agent-device')).createAgentDeviceClient);
+    return createProvider(options, async () => (await import('agent-device')).createAgentDeviceClient, UPLOAD_BACKOFF_MS, engineVersion =>
+        assertFarmCompatible(options.url, options.token, () => runClients(engineVersion))
+    );
 }
 
-/** `simlockDevices` with the agent-device client injected; for tests. */
-export function createProvider(options: SimlockOptions, loadClient: () => Promise<ClientFactory>, uploadBackoffMs = UPLOAD_BACKOFF_MS): DeviceProvider {
+/**
+ * `simlockDevices` with the agent-device client and the farm check injected; for tests. `preflight` runs once, before
+ * the first lease with the engine's agent-device version, and its rejection fails every slot without asking the farm
+ * for a device.
+ */
+export function createProvider(
+    options: SimlockOptions,
+    loadClient: () => Promise<ClientFactory>,
+    uploadBackoffMs = UPLOAD_BACKOFF_MS,
+    preflight: (engineVersion: string) => Promise<string | undefined> = async () => undefined
+): DeviceProvider {
     const { baseUrl, ttlMs, installConcurrency, queueMs, tenant } = validated(options);
     const { platform, device, token } = options;
     const leaseBackend = `${platform}-instance` as const;
@@ -156,6 +168,7 @@ export function createProvider(options: SimlockOptions, loadClient: () => Promis
     configureTransfers(options.url, installConcurrency);
     let relay: Promise<BootRelay> | undefined;
     let acquiring = 0;
+    let compatible: Promise<void> | undefined;
 
     const client = async (session: string, scope?: Scope, daemonBaseUrl = baseUrl): Promise<Client> =>
         (await loadClient())({ daemonBaseUrl, daemonAuthToken: token, session, ...scope });
@@ -305,6 +318,12 @@ export function createProvider(options: SimlockOptions, loadClient: () => Promis
             if (request.platform !== platform) {
                 throw new Error(`simlockDevices leases ${platform} devices; the target asked for ${request.platform}`);
             }
+            compatible ??= preflight(request.agentDeviceVersion).then(line => {
+                if (line !== undefined) {
+                    request.log(line);
+                }
+            });
+            await compatible;
             acquiring += 1;
             try {
                 return await leaseOnce(request, 0);

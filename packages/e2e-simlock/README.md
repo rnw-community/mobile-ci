@@ -29,6 +29,27 @@ mobile-ci's release tags.
 It is TypeScript source: `e2e` compiles it like your tests, so it needs no build.
 Its peer dependencies, `@e2e-dev/mobile` and `agent-device`, are your project's.
 
+### agent-device version
+
+The farm and every agent-device copy your run loads must speak the same RPC
+protocol: simlock 0.9.0 speaks protocol 3 and refuses clients older than
+agent-device 0.21.40. `@e2e-dev/mobile` depends on an exact agent-device of its
+own, so a bump in your `package.json` alone leaves it on the old copy. Pin
+agent-device and force every copy onto it:
+
+```json
+{
+    "devDependencies": { "agent-device": "0.21.43" },
+    "overrides": { "agent-device": "$agent-device" }
+}
+```
+
+pnpm takes `overrides: { agent-device: 0.21.43 }` in `pnpm-workspace.yaml`,
+yarn `resolutions`. Before the first lease the provider reads the farm's
+protocol from `/v1/agent-device/health` and checks each copy it finds (its own
+and `@e2e-dev/mobile`'s). One that is too old fails every slot at once, with no
+device leased, naming each copy, its path and the version to pin.
+
 ## Use
 
 ```ts
@@ -93,6 +114,10 @@ A malformed option throws at config load, naming the option.
 
 What it does for each worker slot:
 
+- **Checks agent-device against the farm, once.** A copy older than the farm's
+  protocol accepts fails the run before any lease (see
+  [agent-device version](#agent-device-version)). A farm that does not answer
+  the check is left to the lease request.
 - **Queues client-side.** Before it asks for a lease, it polls `/v1/status`
   until the farm has a device of the platform free. A request the public tunnel
   cuts off (a 524, or a dropped connection) is released by its own id and asked again, and so is one
