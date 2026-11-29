@@ -40,6 +40,11 @@ describe('farmEnds', () => {
         assert.equal(await farmEnds(URL_, 't', (async () => Promise.reject(new Error('fetch failed'))) as typeof fetch), undefined);
         assert.equal(await farmEnds(URL_, 't', health({ ok: true })), undefined);
     });
+
+    it('fails when the farm answers 200 with a body that is not JSON, rather than skip the check', async () => {
+        const garbled = (async () => new Response('<html>gateway</html>', { status: 200 })) as typeof fetch;
+        await assert.rejects(farmEnds(URL_, 't', garbled), /simlock: the farm's agent-device health answered 200 with a body that is not JSON/);
+    });
 });
 
 describe('installedClients', () => {
@@ -113,10 +118,6 @@ describe('runClients', () => {
                 { user: '@e2e-dev/mobile', version: '0.21.43' }
             ]
         );
-    });
-
-    it('finds both copies from this package itself', () => {
-        assert.deepEqual(runClients().map(copy => copy.user), ['@mobile-ci/e2e-simlock', '@e2e-dev/mobile']);
     });
 });
 

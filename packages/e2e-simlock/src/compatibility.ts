@@ -44,9 +44,10 @@ export function isAtLeast(version: string, minimum: string): boolean {
 /**
  * The RPC protocols the farm's agent-device proxy, and the daemon behind it, report. Undefined when the farm does not
  * answer or names no protocol: the lease request then gets the farm's own answer, and the queue waits out a farm that
- * is down.
+ * is down. Throws when the farm answers 200 with a body that is not JSON, so a garbled answer never skips the check.
  */
 export async function farmEnds(url: string, token: string, fetchImpl: typeof fetch = fetch): Promise<FarmEnd[] | undefined> {
+    let text: string;
     try {
         const response = await fetchImpl(`${url.replace(/\/$/, '')}/v1/agent-device/health`, {
             headers: { authorization: `Bearer ${token}` },
@@ -55,18 +56,27 @@ export async function farmEnds(url: string, token: string, fetchImpl: typeof fet
         if (!response.ok) {
             return undefined;
         }
-        const body = (await response.json()) as Record<string, unknown>;
-        const ends = [body, body.upstream]
-            .filter((end): end is Record<string, unknown> => typeof end === 'object' && end !== null && typeof (end as Record<string, unknown>).rpcProtocolVersion === 'number')
-            .map(end => ({
-                protocol: end.rpcProtocolVersion as number,
-                ...(typeof end.service === 'string' ? { service: end.service } : {}),
-                ...(typeof end.version === 'string' ? { version: end.version } : {})
-            }));
-        return ends.length === 0 ? undefined : ends;
+        text = await response.text();
     } catch {
         return undefined;
     }
+    let body: Record<string, unknown>;
+    try {
+        body = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+        throw new Error(`simlock: the farm's agent-device health answered 200 with a body that is not JSON: ${text.slice(0, 200)}`);
+    }
+    if (typeof body !== 'object' || body === null) {
+        return undefined;
+    }
+    const ends = [body, body.upstream]
+        .filter((end): end is Record<string, unknown> => typeof end === 'object' && end !== null && typeof (end as Record<string, unknown>).rpcProtocolVersion === 'number')
+        .map(end => ({
+            protocol: end.rpcProtocolVersion as number,
+            ...(typeof end.service === 'string' ? { service: end.service } : {}),
+            ...(typeof end.version === 'string' ? { version: end.version } : {})
+        }));
+    return ends.length === 0 ? undefined : ends;
 }
 
 /** The directory of `name` as Node resolves it from `from`: the nearest node_modules up that holds it. */
