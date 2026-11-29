@@ -69,66 +69,36 @@ export async function farmEnds(url: string, token: string, fetchImpl: typeof fet
     }
 }
 
-/** The package directory holding `from`: the nearest one up whose package.json is named `name`. */
-function packageDir(from: string, name: string): string | undefined {
-    for (let dir = realpathSync(from); ; dir = dirname(dir)) {
-        const manifest = join(dir, 'package.json');
-        if (existsSync(manifest)) {
-            try {
-                if ((JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown }).name === name) {
-                    return dir;
-                }
-            } catch {
-                // An unreadable manifest is not the package; keep looking up.
-            }
-        }
-        if (dirname(dir) === dir) {
-            return undefined;
-        }
-    }
-}
-
-/** The agent-device a package in `dir` imports, found the way Node resolves it: the nearest node_modules up. */
-function agentDeviceFrom(dir: string): ClientCopy | undefined {
-    for (let at = realpathSync(dir); ; at = dirname(at)) {
-        const manifest = join(at, 'node_modules', 'agent-device', 'package.json');
-        if (existsSync(manifest)) {
-            const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: unknown };
-            return { user: '', version: typeof version === 'string' ? version : 'unknown', path: dirname(realpathSync(manifest)) };
-        }
-        if (dirname(at) === at) {
-            return undefined;
-        }
-    }
-}
-
-/** The agent-device each package in `packages` (name → a directory inside it) imports. */
-export function installedClients(packages: Readonly<Record<string, string | undefined>>): ClientCopy[] {
-    const copies: ClientCopy[] = [];
-    for (const [user, from] of Object.entries(packages)) {
-        if (from === undefined) {
-            continue;
-        }
-        const dir = packageDir(from, user);
-        const copy = dir === undefined ? undefined : agentDeviceFrom(dir);
-        if (copy !== undefined) {
-            copies.push({ ...copy, user });
-        }
-    }
-    return copies;
-}
-
 /** The directory of `name` as Node resolves it from `from`: the nearest node_modules up that holds it. */
 function packageFrom(from: string, name: string): string | undefined {
     for (let at = realpathSync(from); ; at = dirname(at)) {
         const dir = join(at, 'node_modules', name);
         if (existsSync(join(dir, 'package.json'))) {
-            return dir;
+            return realpathSync(dir);
         }
         if (dirname(at) === at) {
             return undefined;
         }
     }
+}
+
+/** The agent-device each package in `packages` (name → a directory inside it) imports; an unreadable version is `unknown`, which no farm accepts. */
+export function installedClients(packages: Readonly<Record<string, string | undefined>>): ClientCopy[] {
+    const copies: ClientCopy[] = [];
+    for (const [user, from] of Object.entries(packages)) {
+        const path = from === undefined ? undefined : packageFrom(from, 'agent-device');
+        if (path === undefined) {
+            continue;
+        }
+        let version: unknown;
+        try {
+            ({ version } = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8')) as { version?: unknown });
+        } catch {
+            version = undefined;
+        }
+        copies.push({ user, version: typeof version === 'string' ? version : 'unknown', path });
+    }
+    return copies;
 }
 
 /**
@@ -175,6 +145,9 @@ export async function assertFarmCompatible(url: string, token: string, clients: 
         return 'simlock: the farm did not report its agent-device RPC protocol; agent-device versions not checked';
     }
     const copies = clients();
+    if (copies.length === 0) {
+        return 'simlock: no agent-device copy found on disk to check against the farm; agent-device versions not checked';
+    }
     const reason = incompatibility(url, ends, copies);
     if (reason !== undefined) {
         throw new Error(reason);

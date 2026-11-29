@@ -371,19 +371,25 @@ runs:
                 sleep 0.5
               done
               run_said=$(sed -n "s/$(printf '\033')\[[0-9;]*m//g; /^ *ERROR /{N; s/$(printf '\033')\[[0-9;]*m//g; s/\n */: /; s/^ *ERROR *//; p; q;}" "$output")
-              setup=$(sed "s/$(printf '\033')\[[0-9;]*m//g" "$output" | awk 'found && /^[[:space:]]*$/ { exit } found { sub(/^[[:space:]]+/, ""); said = said " " $0; next } /simlockDevices: |RPC protocol is incompatible/ { sub(/.*could not lease a device: /, ""); sub(/.*simlockDevices: /, "simlockDevices: "); said = $0; found = 1 } END { print said }')
+              setup=''
+              if [ ! -f .e2e/report.json ]; then
+                setup=$(awk '{ gsub(/\033\[[0-9;]*m/, "") } found && /^[[:space:]]*$/ { exit } found { sub(/^[[:space:]]+/, ""); said = said " " $0; next } /simlockDevices: |RPC protocol is incompatible/ { sub(/.*could not lease a device: /, ""); sub(/.*simlockDevices: /, "simlockDevices: "); said = $0; found = 1 } END { print said }' "$output")
+              fi
               rm -f "$output" "$output.open"
               echo "E2E suite exited $status after $(( $(date +%s) - started ))s with $E2E_WORKERS workers."
               if [ -f .e2e/summary.md ]; then
                 { echo "### E2E suite (${E2E_TARGET})"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
               fi
               infrastructure=''
-              if [ ! -f .e2e/report.json ] && [ -n "$setup" ]; then
+              if [ -n "$setup" ]; then
                 if [ "$status" = 0 ]; then status=1; fi
                 if [ "$E2E_SHADOW" = true ]; then level=warning; else level=error; fi
-                setup="the e2e project's setup, not the farm, stopped the run before any test: ${setup:0:700}"
+                case "$setup" in
+                  simlockDevices:*) setup="the e2e project's setup, not the farm, stopped the run before any test: ${setup:0:700}" ;;
+                  *) setup="this runner's agent-device and the farm's do not speak the same RPC protocol, so no test could start; a retry cannot change that: ${setup:0:700}" ;;
+                esac
                 echo "::$level::Setup failure: $setup"
-                printf '### E2E suite (%s)\n\n\n**Setup failure:**\n\n~~~text\n%s\n~~~\n' "$E2E_TARGET" "$setup" >> "$GITHUB_STEP_SUMMARY"
+                { [ -f .e2e/summary.md ] || printf '### E2E suite (%s)\n' "$E2E_TARGET"; printf '\n\n**Setup failure:**\n\n~~~text\n%s\n~~~\n' "$setup"; } >> "$GITHUB_STEP_SUMMARY"
               elif [ ! -f .e2e/report.json ]; then
                 infrastructure="the e2e command exited $status but wrote no report (.e2e/report.json), so there is no evidence any test ran."
               elif ! counts=$(jq -er '.run | select(.status != null) | [.summary.executed // 0, .summary.failed // 0, .summary.flaky // 0, (.errors // [] | if type == "array" then length else -1 end)] as $n | select(all($n[]; type == "number" and . == floor and . >= 0)) | "\(.status) \($n[0]) \($n[1]) \($n[2]) \($n[3])"' .e2e/report.json 2>/dev/null); then

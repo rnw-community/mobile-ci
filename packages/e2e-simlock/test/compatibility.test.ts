@@ -78,6 +78,15 @@ describe('installedClients', () => {
         assert.equal(copy?.version, '0.21.35');
     });
 
+    it('reads an unreadable agent-device version as unknown, which no farm accepts, instead of throwing', () => {
+        const project = join(root, 'corrupt');
+        mkdirSync(join(project, 'node_modules', 'agent-device'), { recursive: true });
+        writeFileSync(join(project, 'node_modules', 'agent-device', 'package.json'), '{ not json');
+        const [copy] = installedClients({ '@e2e-dev/mobile': pkg(join(project, 'node_modules', '@e2e-dev', 'mobile'), '@e2e-dev/mobile') });
+        assert.equal(copy?.version, 'unknown');
+        assert.equal(isAtLeast('unknown', '0.21.40'), false);
+    });
+
     it('skips a package the project does not have', () => {
         assert.deepEqual(installedClients({ '@e2e-dev/mobile': undefined }), []);
     });
@@ -158,6 +167,10 @@ describe('assertFarmCompatible', () => {
             await assertFarmCompatible(URL_, 't', () => [{ user: '@e2e-dev/mobile', version: '0.21.43' }], health({ service: 'simlock', rpcProtocolVersion: 3, upstream: { service: 'agent-device-daemon', version: '0.21.43', rpcProtocolVersion: 3 } })),
             'simlock: farm speaks simlock protocol 3, agent-device-daemon 0.21.43 protocol 3; agent-device 0.21.43 (@e2e-dev/mobile) accepted'
         );
+    });
+
+    it('says it checked nothing when no agent-device copy was found, never that one was accepted', async () => {
+        assert.match(await assertFarmCompatible(URL_, 't', () => [], health({ rpcProtocolVersion: 3 })), /no agent-device copy found on disk/);
     });
 
     it('leaves a farm it cannot read to the lease request, without looking at the clients, and says so', async () => {

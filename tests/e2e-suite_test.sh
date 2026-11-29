@@ -189,12 +189,32 @@ for level in error warning; do
     fi
 done
 
+case_start 'a setup error followed by a long log still gets its verdict: the capture reads the log without a pipe that can break'
+run_suite ios "${SETUP_ERROR%; exit 3}; seq 1 200000; exit 3"
+if assert_equals 3 "$STEP_STATUS" 'status' \
+    && assert_contains "$(cat "$dir/log")" "::error::Setup failure: the e2e project's setup, not the farm, stopped the run before any test: simlockDevices: the farm at https://farm.test" 'annotation'; then
+    pass_case
+fi
+
+case_start 'a run with a report ignores setup wording in its log: a tolerated target with failing tests still passes'
+run_suite android "printf 'a test printed: Remote daemon RPC protocol is incompatible\n\n'; $(writes "$(report failed 3 1)"); exit 1" E2E_TOLERATED=true
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 0 "$(log_count 'Setup failure')" 'no setup annotation'; then
+    pass_case
+fi
+
+case_start "a setup failure keeps a suite summary's heading instead of adding a second one"
+run_suite ios "mkdir -p .e2e && printf '| a | b |\n' > .e2e/summary.md; $SETUP_ERROR"
+if assert_equals 1 "$(grep -c '^### E2E suite' "$dir/summary")" 'one heading'; then
+    pass_case
+fi
+
 # rnw-community job 140979968392: agent-device's own refusal of a farm on another RPC protocol.
 case_start "agent-device's own RPC protocol refusal is a setup failure too"
 run_suite ios "printf '\\033[1m\\033[41m ERROR \\033[49m\\033[22m infrastructure error \\033[2mENGINE_FAILURE\\033[22m\\033[2m (launch)\\033[22m\\n\\033[31mdevice provider \"simlock\" could not lease a device: Remote daemon RPC protocol is incompatible while preparing engine mobile for target \"ios\"\\033[39m\\n\\n'; exit 3"
 if assert_equals 3 "$STEP_STATUS" 'status' \
     && assert_equals 0 "$(log_count 'Infrastructure failure')" 'no infrastructure annotation' \
-    && assert_contains "$(cat "$dir/log")" "::error::Setup failure: the e2e project's setup, not the farm, stopped the run before any test: Remote daemon RPC protocol is incompatible while preparing engine mobile for target \"ios\"" 'annotation'; then
+    && assert_contains "$(cat "$dir/log")" "::error::Setup failure: this runner's agent-device and the farm's do not speak the same RPC protocol, so no test could start; a retry cannot change that: Remote daemon RPC protocol is incompatible while preparing engine mobile for target \"ios\"" 'annotation'; then
     pass_case
 fi
 
