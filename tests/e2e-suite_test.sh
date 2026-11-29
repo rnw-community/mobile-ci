@@ -175,6 +175,49 @@ if assert_equals 3 "$STEP_STATUS" 'status' \
     pass_case
 fi
 
+# suuudokuuu job 141268751073, as the suite printed it: the project's agent-device was older than the farm accepts.
+SETUP_ERROR="printf '\\033[1m\\033[41m ERROR \\033[49m\\033[22m infrastructure error \\033[2mENGINE_FAILURE\\033[22m\\033[2m (launch)\\033[22m\\n\\033[31mdevice provider \"simlock\" could not lease a device: simlockDevices: the farm at https://farm.test speaks agent-device RPC protocol 3 (agent-device 0.21.41), which refuses agent-device clients older than 0.21.40.\\n  @e2e-dev/mobile loads agent-device 0.21.35.\\nPin agent-device to 0.21.41 in the e2e project.\\033[39m\\n\\n      Tests  no tests executed\\n'; exit 3"
+
+for level in error warning; do
+    case_start "a simlockDevices error is a setup failure, never an infrastructure one, so no automatic re-run retries it (shadow: $([ "$level" = warning ] && echo true || echo false))"
+    run_suite ios "$SETUP_ERROR" E2E_SHADOW="$([ "$level" = warning ] && echo true || echo false)" E2E_TOLERATED=true
+    if assert_equals 3 "$STEP_STATUS" 'status' \
+        && assert_equals 0 "$(log_count 'Infrastructure failure')" 'no infrastructure annotation' \
+        && assert_contains "$(cat "$dir/log")" "::$level::Setup failure: the e2e project's setup, not the farm, stopped the run before any test: simlockDevices: the farm at https://farm.test speaks agent-device RPC protocol 3 (agent-device 0.21.41), which refuses agent-device clients older than 0.21.40. @e2e-dev/mobile loads agent-device 0.21.35. Pin agent-device to 0.21.41 in the e2e project." 'annotation' \
+        && assert_contains "$(cat "$dir/summary")" "$(printf '**Setup failure:**\n\n%stext\n' "$FENCE")" 'summary'; then
+        pass_case
+    fi
+done
+
+case_start 'a setup error followed by a long log still gets its verdict: the capture reads the log without a pipe that can break'
+run_suite ios "${SETUP_ERROR%; exit 3}; seq 1 200000; exit 3"
+if assert_equals 3 "$STEP_STATUS" 'status' \
+    && assert_contains "$(cat "$dir/log")" "::error::Setup failure: the e2e project's setup, not the farm, stopped the run before any test: simlockDevices: the farm at https://farm.test" 'annotation'; then
+    pass_case
+fi
+
+case_start 'a run with a report ignores setup wording in its log: a tolerated target with failing tests still passes'
+run_suite android "printf 'a test printed: Remote daemon RPC protocol is incompatible\n\n'; $(writes "$(report failed 3 1)"); exit 1" E2E_TOLERATED=true
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 0 "$(log_count 'Setup failure')" 'no setup annotation'; then
+    pass_case
+fi
+
+case_start "a setup failure keeps a suite summary's heading instead of adding a second one"
+run_suite ios "mkdir -p .e2e && printf '| a | b |\n' > .e2e/summary.md; $SETUP_ERROR"
+if assert_equals 1 "$(grep -c '^### E2E suite' "$dir/summary")" 'one heading'; then
+    pass_case
+fi
+
+# rnw-community job 140979968392: agent-device's own refusal of a farm on another RPC protocol.
+case_start "agent-device's own RPC protocol refusal is a setup failure too"
+run_suite ios "printf '\\033[1m\\033[41m ERROR \\033[49m\\033[22m infrastructure error \\033[2mENGINE_FAILURE\\033[22m\\033[2m (launch)\\033[22m\\n\\033[31mdevice provider \"simlock\" could not lease a device: Remote daemon RPC protocol is incompatible while preparing engine mobile for target \"ios\"\\033[39m\\n\\n'; exit 3"
+if assert_equals 3 "$STEP_STATUS" 'status' \
+    && assert_equals 0 "$(log_count 'Infrastructure failure')" 'no infrastructure annotation' \
+    && assert_contains "$(cat "$dir/log")" "::error::Setup failure: this runner's agent-device and the farm's do not speak the same RPC protocol, so no test could start; a retry cannot change that: Remote daemon RPC protocol is incompatible while preparing engine mobile for target \"ios\"" 'annotation'; then
+    pass_case
+fi
+
 case_start 'the summary keeps the failure apart from a suite summary without a final newline, and quotes the error verbatim'
 run_suite ios "mkdir -p .e2e && printf '| a | b |' > .e2e/summary.md && printf ' ERROR x\\n <device> lost\\n'; exit 3"
 if assert_contains "$(cat "$dir/summary")" "$(printf '| a | b |\n\n**Infrastructure failure:**\n\n%stext\nthe e2e command exited 3 but wrote no report (.e2e/report.json), so there is no evidence any test ran. The run said: x: <device> lost\n%s' "$FENCE" "$FENCE")" 'summary'; then

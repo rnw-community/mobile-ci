@@ -47,8 +47,14 @@ action does the rest in three modes.
     written to the step summary, which
     [`rerun-infra-failures`](../rerun-infra-failures/README.md) retries once: no
     valid report, none executed, a run error in the report, or a report with
-    `status: error` or `interrupted`. Configuration errors exit this way too, so
-    they get that one retry.
+    `status: error` or `interrupted`. Other configuration errors exit this way
+    too, so they get that one retry.
+  - A run that wrote no report after `@mobile-ci/e2e-simlock` printed a
+    `simlockDevices:` error (a malformed option, or an agent-device older than
+    the farm accepts), or agent-device's own `RPC protocol is incompatible`,
+    fails with a `Setup failure:` error quoting it instead. A retry cannot
+    change either side's agent-device, so `rerun-infra-failures` does not retry
+    it, and `tolerated` does not pass it.
   - `tolerated` passes the step with a warning only when tests ran and failed. Every
     other failure, including the ones above, still fails.
   - `shadow` turns every failure into warnings; the caller's `continue-on-error`

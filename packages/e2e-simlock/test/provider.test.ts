@@ -131,6 +131,20 @@ describe('simlockDevices options', () => {
 });
 
 describe('acquire and release', () => {
+    it('checks the farm once, before the first lease, and a failed check leases nothing on any slot', async () => {
+        const farm = fakeFarm(['android:mobile:e-1', 'android:mobile:e-2']);
+        let checks = 0;
+        const provider = createProvider(android, farm.load, undefined, async () => {
+            checks += 1;
+            throw new Error('simlockDevices: the farm at https://farm.test speaks agent-device RPC protocol 3');
+        });
+        for (const slot of [0, 1]) {
+            await assert.rejects(provider.acquire(request('android', { slot }).req), /RPC protocol 3/);
+        }
+        assert.equal(checks, 1);
+        assert.equal(farm.calls.allocate.length, 0);
+    });
+
     it('leases an Android emulator from the android-instance backend and installs the APK on its serial', async () => {
         const farm = fakeFarm(['android:mobile:emulator-5586']);
         const provider = createProvider(android, farm.load);

@@ -230,7 +230,7 @@ workflow's own tag into `e2e-dir/node_modules`, then runs `e2e-command` in
 
 `maestro-secrets-env` entries are exported to the suite too (masked), for test
 credentials. A target with `tolerateTestFailures` turns failing tests into a
-warning, as with Maestro, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. The farm runs arm64 simulators, so e2e needs `ios-simulator-archs: arm64`; `detect` rejects anything else. `ios-driver` applies only to the Maestro
+warning, as with Maestro, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. A `simlockDevices:` error from `@mobile-ci/e2e-simlock` (a malformed option, or an agent-device older than the farm accepts) or agent-device's own `RPC protocol is incompatible` in a run that wrote no report fails it with a `Setup failure:` annotation instead, which is never retried. The farm runs arm64 simulators, so e2e needs `ios-simulator-archs: arm64`; `detect` rejects anything else. `ios-driver` applies only to the Maestro
 suite: `test-framework: e2e` with anything but `local` fails in `detect`.
 
 Your e2e config leases its devices with the package:
