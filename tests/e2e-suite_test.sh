@@ -175,6 +175,20 @@ if assert_equals 3 "$STEP_STATUS" 'status' \
     pass_case
 fi
 
+# suuudokuuu job 141268751073, as the suite printed it: the project's agent-device was older than the farm accepts.
+SETUP_ERROR="printf '\\033[1m\\033[41m ERROR \\033[49m\\033[22m infrastructure error \\033[2mENGINE_FAILURE\\033[22m\\033[2m (launch)\\033[22m\\n\\033[31mdevice provider \"simlock\" could not lease a device: simlockDevices: the farm at https://farm.test speaks agent-device RPC protocol 3 (agent-device 0.21.41), which refuses agent-device clients older than 0.21.40.\\n  @e2e-dev/mobile loads agent-device 0.21.35.\\nPin agent-device to 0.21.41 in the e2e project.\\033[39m\\n\\n      Tests  no tests executed\\n'; exit 3"
+
+for level in error warning; do
+    case_start "a simlockDevices error is a setup failure, never an infrastructure one, so no automatic re-run retries it (shadow: $([ "$level" = warning ] && echo true || echo false))"
+    run_suite ios "$SETUP_ERROR" E2E_SHADOW="$([ "$level" = warning ] && echo true || echo false)" E2E_TOLERATED=true
+    if assert_equals 3 "$STEP_STATUS" 'status' \
+        && assert_equals 0 "$(log_count 'Infrastructure failure')" 'no infrastructure annotation' \
+        && assert_contains "$(cat "$dir/log")" "::$level::Setup failure: the e2e project's setup, not the farm, stopped the run before any test: simlockDevices: the farm at https://farm.test speaks agent-device RPC protocol 3 (agent-device 0.21.41), which refuses agent-device clients older than 0.21.40. @e2e-dev/mobile loads agent-device 0.21.35. Pin agent-device to 0.21.41 in the e2e project." 'annotation' \
+        && assert_contains "$(cat "$dir/summary")" "$(printf '**Setup failure:**\n\n%stext\n' "$FENCE")" 'summary'; then
+        pass_case
+    fi
+done
+
 case_start 'the summary keeps the failure apart from a suite summary without a final newline, and quotes the error verbatim'
 run_suite ios "mkdir -p .e2e && printf '| a | b |' > .e2e/summary.md && printf ' ERROR x\\n <device> lost\\n'; exit 3"
 if assert_contains "$(cat "$dir/summary")" "$(printf '| a | b |\n\n**Infrastructure failure:**\n\n%stext\nthe e2e command exited 3 but wrote no report (.e2e/report.json), so there is no evidence any test ran. The run said: x: <device> lost\n%s' "$FENCE" "$FENCE")" 'summary'; then

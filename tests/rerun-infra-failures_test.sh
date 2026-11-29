@@ -93,6 +93,11 @@ scenario "$FAILED" "1|Maestro shard 0 (e2e)|failure|Infrastructure failure: emul
 classify
 if assert_equals rerun "$(step_output "$workspace" decision)" decision; then pass_case; fi
 
+case_start "e2e-suite's 'Setup failure:' annotation is the project's, never retried"
+scenario "$FAILED" "1|E2E suite (e2e)|failure|Setup failure: the e2e project's setup, not the farm, stopped the run before any test: simlockDevices: the farm at https://farm.test speaks agent-device RPC protocol 3 (agent-device 0.21.41), which refuses agent-device clients older than 0.21.40. @e2e-dev/mobile loads agent-device 0.21.35.^^Process completed with exit code 3."
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision && assert_equals '' "$(posts)" 'no rerun request'; then pass_case; fi
+
 case_start 'a failed job with no annotation counts as a test failure'
 scenario "$FAILED" "1|Maestro shard 0 (e2e)|failure|$LOST
 2|Unit tests|failure|"
