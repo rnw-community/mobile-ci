@@ -189,6 +189,15 @@ for level in error warning; do
     fi
 done
 
+# rnw-community job 140979968392: agent-device's own refusal of a farm on another RPC protocol.
+case_start "agent-device's own RPC protocol refusal is a setup failure too"
+run_suite ios "printf '\\033[1m\\033[41m ERROR \\033[49m\\033[22m infrastructure error \\033[2mENGINE_FAILURE\\033[22m\\033[2m (launch)\\033[22m\\n\\033[31mdevice provider \"simlock\" could not lease a device: Remote daemon RPC protocol is incompatible while preparing engine mobile for target \"ios\"\\033[39m\\n\\n'; exit 3"
+if assert_equals 3 "$STEP_STATUS" 'status' \
+    && assert_equals 0 "$(log_count 'Infrastructure failure')" 'no infrastructure annotation' \
+    && assert_contains "$(cat "$dir/log")" "::error::Setup failure: the e2e project's setup, not the farm, stopped the run before any test: Remote daemon RPC protocol is incompatible while preparing engine mobile for target \"ios\"" 'annotation'; then
+    pass_case
+fi
+
 case_start 'the summary keeps the failure apart from a suite summary without a final newline, and quotes the error verbatim'
 run_suite ios "mkdir -p .e2e && printf '| a | b |' > .e2e/summary.md && printf ' ERROR x\\n <device> lost\\n'; exit 3"
 if assert_contains "$(cat "$dir/summary")" "$(printf '| a | b |\n\n**Infrastructure failure:**\n\n%stext\nthe e2e command exited 3 but wrote no report (.e2e/report.json), so there is no evidence any test ran. The run said: x: <device> lost\n%s' "$FENCE" "$FENCE")" 'summary'; then

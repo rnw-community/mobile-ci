@@ -371,7 +371,7 @@ runs:
                 sleep 0.5
               done
               run_said=$(sed -n "s/$(printf '\033')\[[0-9;]*m//g; /^ *ERROR /{N; s/$(printf '\033')\[[0-9;]*m//g; s/\n */: /; s/^ *ERROR *//; p; q;}" "$output")
-              setup=$(sed "s/$(printf '\033')\[[0-9;]*m//g" "$output" | awk 'found && /^[[:space:]]*$/ { exit } found { sub(/^[[:space:]]+/, ""); said = said " " $0; next } /simlockDevices: / { sub(/.*simlockDevices: /, "simlockDevices: "); said = $0; found = 1 } END { print said }')
+              setup=$(sed "s/$(printf '\033')\[[0-9;]*m//g" "$output" | awk 'found && /^[[:space:]]*$/ { exit } found { sub(/^[[:space:]]+/, ""); said = said " " $0; next } /simlockDevices: |RPC protocol is incompatible/ { sub(/.*could not lease a device: /, ""); sub(/.*simlockDevices: /, "simlockDevices: "); said = $0; found = 1 } END { print said }')
               rm -f "$output" "$output.open"
               echo "E2E suite exited $status after $(( $(date +%s) - started ))s with $E2E_WORKERS workers."
               if [ -f .e2e/summary.md ]; then

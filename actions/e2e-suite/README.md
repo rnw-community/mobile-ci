@@ -51,7 +51,8 @@ action does the rest in three modes.
     too, so they get that one retry.
   - A run that wrote no report after `@mobile-ci/e2e-simlock` printed a
     `simlockDevices:` error (a malformed option, or an agent-device older than
-    the farm accepts) fails with a `Setup failure:` error quoting it instead. It
+    the farm accepts), or agent-device's own `RPC protocol is incompatible`,
+    fails with a `Setup failure:` error quoting it instead. It
     is the project's to fix, so `rerun-infra-failures` does not retry it, and
     `tolerated` does not pass it.
   - `tolerated` passes the step with a warning only when tests ran and failed. Every
