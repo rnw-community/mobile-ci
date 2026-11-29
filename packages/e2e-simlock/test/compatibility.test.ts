@@ -126,6 +126,19 @@ describe('incompatibility', () => {
         assert.match(reason ?? '', /overrides/);
     });
 
+    it("names the farm's newest agent-device as the pin: the daemon behind an older gateway proxy", () => {
+        const reason = incompatibility(
+            URL_,
+            [
+                { protocol: 3, service: 'agent-device-proxy', version: '0.21.41' },
+                { protocol: 3, service: 'agent-device-daemon', version: '0.21.43' }
+            ],
+            [{ user: '@e2e-dev/mobile', version: '0.21.35' }]
+        );
+        assert.match(reason ?? '', /\(agent-device 0\.21\.43\)/);
+        assert.match(reason ?? '', /Pin agent-device to 0\.21\.43/);
+    });
+
     it('passes clients the farm accepts, and a protocol the table does not know', () => {
         assert.equal(incompatibility(URL_, farm, [{ user: '@e2e-dev/mobile', version: '0.21.40', path: '/b' }]), undefined);
         assert.equal(incompatibility(URL_, [{ protocol: 4 }], [{ user: '@e2e-dev/mobile', version: '0.21.35', path: '/b' }]), undefined);

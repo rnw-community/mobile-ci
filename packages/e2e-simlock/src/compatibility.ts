@@ -154,7 +154,8 @@ export function incompatibility(url: string, ends: readonly FarmEnd[], clients: 
     if (stale.length === 0) {
         return undefined;
     }
-    const farm = known.find(end => end.version !== undefined) ?? known[0]!;
+    // The newest agent-device the farm runs: a gateway proxy can report an older one than the daemon behind it.
+    const farm = known.filter(end => end.version !== undefined).reduce<FarmEnd | undefined>((newest, end) => (newest === undefined || isAtLeast(end.version!, newest.version!) ? end : newest), undefined) ?? known[0]!;
     const pin = farm.version !== undefined && isAtLeast(farm.version, minimum) ? farm.version : minimum;
     return [
         `simlockDevices: the farm at ${url} speaks agent-device RPC protocol ${farm.protocol}${farm.version === undefined ? '' : ` (agent-device ${farm.version})`}, which refuses agent-device clients older than ${minimum}.`,
