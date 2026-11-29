@@ -118,15 +118,26 @@ export function installedClients(packages: Readonly<Record<string, string | unde
     return copies;
 }
 
+/** The directory of `name` as Node resolves it from `from`: the nearest node_modules up that holds it. */
+function packageFrom(from: string, name: string): string | undefined {
+    for (let at = realpathSync(from); ; at = dirname(at)) {
+        const dir = join(at, 'node_modules', name);
+        if (existsSync(join(dir, 'package.json'))) {
+            return dir;
+        }
+        if (dirname(at) === at) {
+            return undefined;
+        }
+    }
+}
+
 /**
- * The run's agent-device copies: the engine's, as `@e2e-dev/mobile` reports it on each device request, and the one this
- * package leases with, found on disk. A package manager can leave them on different versions.
+ * The run's agent-device copies, as installed: the one this package (in `here`) leases with, and the one
+ * `@e2e-dev/mobile` sends each device command through. Not the version `@e2e-dev/mobile` reports on a device request:
+ * that is the one its package.json declares, which an override replaces.
  */
-export function runClients(engineVersion: string): ClientCopy[] {
-    return [
-        { user: '@e2e-dev/mobile', version: engineVersion },
-        ...installedClients({ '@mobile-ci/e2e-simlock': dirname(fileURLToPath(import.meta.url)) })
-    ];
+export function runClients(here = dirname(fileURLToPath(import.meta.url))): ClientCopy[] {
+    return installedClients({ '@mobile-ci/e2e-simlock': here, '@e2e-dev/mobile': packageFrom(here, '@e2e-dev/mobile') });
 }
 
 /**

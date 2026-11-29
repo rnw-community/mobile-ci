@@ -84,11 +84,30 @@ describe('installedClients', () => {
 });
 
 describe('runClients', () => {
-    it('takes the engine copy from @e2e-dev/mobile and finds the one this package leases with on disk', () => {
-        const [engine, own] = runClients('0.21.35');
-        assert.deepEqual(engine, { user: '@e2e-dev/mobile', version: '0.21.35' });
-        assert.equal(own?.user, '@mobile-ci/e2e-simlock');
-        assert.match(own?.path ?? '', /node_modules\/agent-device$/);
+    const root = mkdtempSync(join(tmpdir(), 'e2e-simlock-run-'));
+    after(() => rmSync(root, { recursive: true, force: true }));
+
+    it("reads the engine's copy on disk, not the version @e2e-dev/mobile declares, which an override replaces", () => {
+        // suuudokuuu run 46240736206: @e2e-dev/mobile declares agent-device 0.21.35, and an override installed only 0.21.43.
+        const modules = join(root, 'node_modules');
+        mkdirSync(join(modules, 'agent-device'), { recursive: true });
+        writeFileSync(join(modules, 'agent-device', 'package.json'), JSON.stringify({ name: 'agent-device', version: '0.21.43' }));
+        mkdirSync(join(modules, '@e2e-dev', 'mobile'), { recursive: true });
+        writeFileSync(join(modules, '@e2e-dev', 'mobile', 'package.json'), JSON.stringify({ name: '@e2e-dev/mobile', dependencies: { 'agent-device': '0.21.35' } }));
+        const here = join(modules, '@mobile-ci', 'e2e-simlock', 'src');
+        mkdirSync(here, { recursive: true });
+        writeFileSync(join(modules, '@mobile-ci', 'e2e-simlock', 'package.json'), JSON.stringify({ name: '@mobile-ci/e2e-simlock' }));
+        assert.deepEqual(
+            runClients(here).map(({ user, version }) => ({ user, version })),
+            [
+                { user: '@mobile-ci/e2e-simlock', version: '0.21.43' },
+                { user: '@e2e-dev/mobile', version: '0.21.43' }
+            ]
+        );
+    });
+
+    it('finds both copies from this package itself', () => {
+        assert.deepEqual(runClients().map(copy => copy.user), ['@mobile-ci/e2e-simlock', '@e2e-dev/mobile']);
     });
 });
 

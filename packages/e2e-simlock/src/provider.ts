@@ -145,21 +145,20 @@ function validated(options: SimlockOptions) {
  * `.e2e/simlock-leases.json`, and released at the end of the run, when simlock wipes the device.
  */
 export function simlockDevices(options: SimlockOptions): DeviceProvider {
-    return createProvider(options, async () => (await import('agent-device')).createAgentDeviceClient, UPLOAD_BACKOFF_MS, engineVersion =>
-        assertFarmCompatible(options.url, options.token, () => runClients(engineVersion))
+    return createProvider(options, async () => (await import('agent-device')).createAgentDeviceClient, UPLOAD_BACKOFF_MS, () =>
+        assertFarmCompatible(options.url, options.token, () => runClients())
     );
 }
 
 /**
  * `simlockDevices` with the agent-device client and the farm check injected; for tests. `preflight` runs once, before
- * the first lease with the engine's agent-device version, and its rejection fails every slot without asking the farm
- * for a device.
+ * the first lease, and its rejection fails every slot without asking the farm for a device.
  */
 export function createProvider(
     options: SimlockOptions,
     loadClient: () => Promise<ClientFactory>,
     uploadBackoffMs = UPLOAD_BACKOFF_MS,
-    preflight: (engineVersion: string) => Promise<string | undefined> = async () => undefined
+    preflight: () => Promise<string | undefined> = async () => undefined
 ): DeviceProvider {
     const { baseUrl, ttlMs, installConcurrency, queueMs, tenant } = validated(options);
     const { platform, device, token } = options;
@@ -318,7 +317,7 @@ export function createProvider(
             if (request.platform !== platform) {
                 throw new Error(`simlockDevices leases ${platform} devices; the target asked for ${request.platform}`);
             }
-            compatible ??= preflight(request.agentDeviceVersion).then(line => {
+            compatible ??= preflight().then(line => {
                 if (line !== undefined) {
                     request.log(line);
                 }
