@@ -257,6 +257,17 @@ on:
                 type: boolean
                 required: false
                 default: true
+            ios-background-modes:
+                description: >-
+                    Whitespace- or comma-separated UIBackgroundModes the iOS app may ship,
+                    e.g. "processing remote-notification", or the literal none when the
+                    app must declare no background modes. After eas build, the built
+                    .ipa's Info.plist is read and the job fails when its UIBackgroundModes
+                    differ from this set, before anything is uploaded or submitted. Empty
+                    (the default) skips the check.
+                type: string
+                required: false
+                default: ''
             android-lint-gate-gradle-cache:
                 description: >-
                     Restore and save the Gradle User Home (caches + wrapper) in the
@@ -1392,6 +1403,66 @@ jobs:
                     --non-interactive \
                     --output "$output_path" 2>&1 | LC_ALL=C sed -E 's#[A-Za-z0-9+/=]{128,}#[REDACTED encoded build payload]#g'
                   echo "artifact-path=$output_path" >> "$GITHUB_OUTPUT"
+
+            - name: Check iOS background modes
+              if: inputs.ios-background-modes != ''
+              shell: bash
+              env:
+                  ALLOWED_MODES: ${{ inputs.ios-background-modes }}
+                  ARTIFACT_PATH: ${{ steps.build.outputs.artifact-path }}
+              run: |
+                  set -euo pipefail
+                  if ! command -v python3 >/dev/null 2>&1; then
+                    echo "::error::python3 is required to read the built Info.plist but was not found on PATH."
+                    exit 1
+                  fi
+                  extract_dir="$(mktemp -d "$RUNNER_TEMP/ios-background-modes-XXXXXX")"
+                  trap 'rm -rf "$extract_dir"' EXIT
+                  if ! unzip -q "$ARTIFACT_PATH" 'Payload/*.app/Info.plist' -d "$extract_dir"; then
+                    echo "::error::Could not extract Payload/*.app/Info.plist from $ARTIFACT_PATH."
+                    exit 1
+                  fi
+                  plists=("$extract_dir"/Payload/*.app/Info.plist)
+                  if [ "${#plists[@]}" -ne 1 ] || [ ! -f "${plists[0]}" ]; then
+                    echo "::error::Expected exactly one Payload/*.app/Info.plist in $ARTIFACT_PATH, found ${#plists[@]}."
+                    exit 1
+                  fi
+                  python3 -I -c '
+                  import plistlib
+                  import re
+                  import sys
+
+                  path, declared = sys.argv[1], sys.argv[2]
+                  tokens = [token for token in re.split(r"[\s,]+", declared) if token]
+                  if not tokens or ("none" in tokens and len(tokens) > 1):
+                      print("::error::ios-background-modes must list the allowed modes, or be exactly none; it cannot combine none with modes or list no modes.")
+                      sys.exit(1)
+                  allowed = set() if tokens == ["none"] else set(tokens)
+                  try:
+                      with open(path, "rb") as handle:
+                          info = plistlib.load(handle)
+                  except Exception as error:
+                      print(f"::error::Could not parse the built Info.plist: {error}")
+                      sys.exit(1)
+                  modes = info.get("UIBackgroundModes", []) if isinstance(info, dict) else None
+                  if not isinstance(modes, list):
+                      print(f"::error::UIBackgroundModes in the built Info.plist must be an array, found {modes!r}.")
+                      sys.exit(1)
+                  for mode in modes:
+                      if not isinstance(mode, str) or not mode or re.search(r"\s", mode):
+                          print(f"::error::UIBackgroundModes in the built Info.plist holds an invalid entry {mode!r}.")
+                          sys.exit(1)
+                  actual = set(modes)
+                  extra = " ".join(sorted(actual - allowed))
+                  missing = " ".join(sorted(allowed - actual))
+                  if extra:
+                      print(f"::error::The built app declares UIBackgroundModes that ios-background-modes does not allow: {extra}. Each background mode needs a user-facing feature App Review can see (Guideline 2.5.4); allow it only if the app has one, otherwise remove it, typically from a config plugin option that added it.")
+                  if missing:
+                      print(f"::error::The built app lacks UIBackgroundModes that ios-background-modes declares: {missing}. Remove them from ios-background-modes or restore them in the app config.")
+                  if extra or missing:
+                      sys.exit(1)
+                  print("UIBackgroundModes match the declared set: " + (" ".join(sorted(actual)) or "none") + ".")
+                  ' "${plists[0]}" "$ALLOWED_MODES"
 
             - name: Upload iOS build artifact
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

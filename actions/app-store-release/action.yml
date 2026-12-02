@@ -9,6 +9,9 @@ description: >-
   waiting for or in review with the same build reports and succeeds. Fails
   closed on a build without an export compliance answer and surfaces App Store
   Connect's own error list (missing screenshots, metadata) on a rejected call.
+  A rejected version is resubmitted through a fresh review submission, and
+  replace-in-review opts into swapping the build of a version already waiting
+  for or in review.
 inputs:
   app-id:
     description: Numeric App Store Connect app id (App Information > Apple ID), e.g. 6449440933. Empty resolves it from bundle-id.
@@ -35,6 +38,10 @@ inputs:
     default: ''
   phased-release:
     description: true releases the update over Apple's 7-day phased rollout once it goes live; false removes a phased release from the version.
+    required: false
+    default: 'false'
+  replace-in-review:
+    description: true cancels the review submission of a version that is WAITING_FOR_REVIEW or IN_REVIEW with another build, waits for the version to become editable, then attaches build-number and resubmits; false fails instead.
     required: false
     default: 'false'
   dry-run:
@@ -83,6 +90,7 @@ runs:
         RELEASE_TYPE: ${{ inputs.release-type }}
         SCHEDULED_RELEASE_DATE: ${{ inputs.scheduled-release-date }}
         PHASED_RELEASE: ${{ inputs.phased-release }}
+        REPLACE_IN_REVIEW: ${{ inputs.replace-in-review }}
         DRY_RUN: ${{ inputs.dry-run }}
         ASC_KEY_PATH: ${{ inputs.asc-key-path }}
         ASC_KEY_ID: ${{ inputs.asc-key-id }}
