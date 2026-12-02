@@ -14,7 +14,6 @@ const EDITABLE_STATES = [
 ];
 const REUSABLE_SUBMISSION_STATES = ['READY_FOR_REVIEW', 'UNRESOLVED_ISSUES'];
 const REPLACEABLE_STATES = ['WAITING_FOR_REVIEW', 'IN_REVIEW'];
-const POLL_ATTEMPTS = 12;
 
 class ReleaseError extends Error {}
 
@@ -33,6 +32,8 @@ const readInputs = env => {
         phasedRelease: env.PHASED_RELEASE ?? '',
         dryRun: env.DRY_RUN ?? '',
         replaceInReview: env.REPLACE_IN_REVIEW ?? '',
+        pollIntervalMs: Number(env.ASC_POLL_INTERVAL_MS || 10_000),
+        pollTimeoutMs: Number(env.ASC_POLL_TIMEOUT_MS || 120_000),
         keyPath: env.ASC_KEY_PATH ?? '',
         keyId: env.ASC_KEY_ID ?? '',
         issuerId: env.ASC_ISSUER_ID ?? '',
@@ -65,6 +66,11 @@ const readInputs = env => {
     for (const [name, value] of [['phased-release', inputs.phasedRelease], ['dry-run', inputs.dryRun], ['replace-in-review', inputs.replaceInReview]]) {
         if (value !== 'true' && value !== 'false') {
             fail(`${name} must be 'true' or 'false', got '${value}'.`);
+        }
+    }
+    for (const [name, value] of [['ASC_POLL_INTERVAL_MS', inputs.pollIntervalMs], ['ASC_POLL_TIMEOUT_MS', inputs.pollTimeoutMs]]) {
+        if (!Number.isInteger(value) || value <= 0) {
+            fail(`${name} must be a positive integer number of milliseconds.`);
         }
     }
     if (inputs.keyPath === '') {
@@ -170,6 +176,27 @@ const query = (path, params) => `${path}?${new URLSearchParams(params)}`;
 
 const versionState = version => version.attributes.appVersionState ?? version.attributes.appStoreState;
 
+const describeItems = items =>
+    items.length === 0
+        ? 'no items'
+        : items
+              .map(item => {
+                  const related = Object.entries(item.relationships ?? {})
+                      .filter(([, relationship]) => relationship?.data?.id)
+                      .map(([name, relationship]) => `${name} ${relationship.data.id}`);
+                  return `${item.id} (${related.join(', ') || 'unknown resource'})`;
+              })
+              .join(', ');
+
+const assertHoldsOnly = (submission, items, versionId) => {
+    const only = items.length === 1 && versionId !== null && items[0].relationships?.appStoreVersion?.data?.id === versionId;
+    if (!only) {
+        fail(
+            `review submission ${submission.id} (${submission.attributes.state}) holds ${describeItems(items)}, not only the App Store version being released, so it is left untouched. Resolve it in App Store Connect (resubmit or remove the other items), then re-run.`,
+        );
+    }
+};
+
 const resolveBuild = async (client, inputs) => {
     const params = {
         'filter[app]': inputs.appId,
@@ -230,62 +257,76 @@ const run = async () => {
     const [sameVersion] = await findVersions({ 'filter[versionString]': inputs.version });
     let version = sameVersion ?? null;
     let attachedBuildId = null;
+    let foundState = null;
+    let needsReplace = false;
     if (version !== null) {
         attachedBuildId = (await client.get(`/appStoreVersions/${version.id}/build`))?.data?.id ?? null;
-        const state = versionState(version);
-        if (!EDITABLE_STATES.includes(state)) {
+        foundState = versionState(version);
+        if (!EDITABLE_STATES.includes(foundState)) {
             if (attachedBuildId === build.id) {
-                rows.push(['App Store version', `${inputs.version} is already ${state} with build ${buildNumber}`, 'unchanged']);
+                rows.push(['App Store version', `${inputs.version} is already ${foundState} with build ${buildNumber}`, 'unchanged']);
                 return { inputs, rows, buildNumber, result: 'already-submitted', app };
             }
-            if (!inputs.replaceInReview || !REPLACEABLE_STATES.includes(state)) {
-                fail(`version ${inputs.version} is ${state}${attachedBuildId === null ? ' with no build' : ' with another build'}, not build ${buildNumber}; App Store Connect only changes the build of an editable version. Remove it from review (or ship a new version, or set replace-in-review for a version waiting for or in review) first.`);
+            if (!inputs.replaceInReview || !REPLACEABLE_STATES.includes(foundState)) {
+                fail(`version ${inputs.version} is ${foundState}${attachedBuildId === null ? ' with no build' : ' with another build'}, not build ${buildNumber}; App Store Connect only changes the build of an editable version. Remove it from review (or ship a new version, or set replace-in-review for a version waiting for or in review) first.`);
             }
-            const submissions =
-                (
-                    await client.get(
-                        query('/reviewSubmissions', {
-                            'filter[app]': inputs.appId,
-                            'filter[platform]': 'IOS',
-                            'filter[state]': REPLACEABLE_STATES.join(','),
-                            limit: '10',
-                        }),
-                    )
-                )?.data ?? [];
-            let owner = null;
-            for (const candidate of submissions) {
-                const candidateItems = (await client.get(query(`/reviewSubmissions/${candidate.id}/items`, { include: 'appStoreVersion', limit: '50' })))?.data ?? [];
-                if (candidateItems.some(item => item.relationships?.appStoreVersion?.data?.id === version.id)) {
-                    owner = candidate;
-                    break;
-                }
-            }
-            if (owner === null) {
-                fail(`version ${inputs.version} is ${state} but no ${REPLACEABLE_STATES.join(' or ')} review submission contains it, so there is nothing to cancel.`);
-            }
-            await step('Cancel review submission', `${owner.id} (${owner.attributes.state}), replacing the build in review`, () =>
-                client.mutate('PATCH', `/reviewSubmissions/${owner.id}`, {
-                    data: { type: 'reviewSubmissions', id: owner.id, attributes: { canceled: true } },
-                }),
-            );
-            const pollMs = Number(process.env.ASC_POLL_INTERVAL_MS ?? 10_000);
-            const editedVersion = await step('Wait for version to become editable', inputs.version, async () => {
-                for (let attempt = 1; attempt <= POLL_ATTEMPTS; attempt += 1) {
-                    const current = (await client.get(`/appStoreVersions/${version.id}`))?.data ?? fail(`version ${inputs.version} disappeared while its review submission was canceling.`);
-                    if (EDITABLE_STATES.includes(versionState(current))) {
-                        return current;
-                    }
-                    await new Promise(resolve => setTimeout(resolve, pollMs));
-                }
-                return fail(`version ${inputs.version} did not become editable within ${POLL_ATTEMPTS} checks after canceling review submission ${owner.id}; re-run once App Store Connect has finished canceling it.`);
-            });
-            version = editedVersion ?? version;
+            needsReplace = true;
         }
-        rows.push(['App Store version', `${inputs.version} (${state})`, 'found']);
     }
 
+    if (build.attributes.expired === true) {
+        fail(`build ${buildNumber} of version ${inputs.version} is expired; upload a new build or pick another one.`);
+    }
     if (build.attributes.usesNonExemptEncryption === null || build.attributes.usesNonExemptEncryption === undefined) {
         fail(`build ${buildNumber} has no export compliance answer (usesNonExemptEncryption is unset). Set ITSAppUsesNonExemptEncryption in Info.plist (expo: ios.config.usesNonExemptEncryption) or answer it for this build in App Store Connect, then re-run.`);
+    }
+
+    if (needsReplace) {
+        const submissions =
+            (
+                await client.get(
+                    query('/reviewSubmissions', {
+                        'filter[app]': inputs.appId,
+                        'filter[platform]': 'IOS',
+                        'filter[state]': REPLACEABLE_STATES.join(','),
+                        limit: '10',
+                    }),
+                )
+            )?.data ?? [];
+        let owner = null;
+        let ownerItems = [];
+        for (const candidate of submissions) {
+            const candidateItems = (await client.get(query(`/reviewSubmissions/${candidate.id}/items`, { include: 'appStoreVersion', limit: '50' })))?.data ?? [];
+            if (candidateItems.some(item => item.relationships?.appStoreVersion?.data?.id === version.id)) {
+                owner = candidate;
+                ownerItems = candidateItems;
+                break;
+            }
+        }
+        if (owner === null) {
+            fail(`version ${inputs.version} is ${foundState} but no ${REPLACEABLE_STATES.join(' or ')} review submission contains it, so there is nothing to cancel.`);
+        }
+        assertHoldsOnly(owner, ownerItems, version.id);
+        await step('Cancel review submission', `${owner.id} (${owner.attributes.state}), replacing the build in review`, () =>
+            client.mutate('PATCH', `/reviewSubmissions/${owner.id}`, {
+                data: { type: 'reviewSubmissions', id: owner.id, attributes: { canceled: true } },
+            }),
+        );
+        const edited = await step('Wait for version to become editable', inputs.version, async () => {
+            const deadline = Date.now() + inputs.pollTimeoutMs;
+            while (Date.now() < deadline) {
+                const current = (await client.get(`/appStoreVersions/${version.id}`))?.data ?? fail(`version ${inputs.version} disappeared while its review submission was canceling.`);
+                if (EDITABLE_STATES.includes(versionState(current))) {
+                    return current;
+                }
+                await new Promise(resolve => setTimeout(resolve, inputs.pollIntervalMs));
+            }
+            return fail(`version ${inputs.version} did not become editable within ${Math.round(inputs.pollTimeoutMs / 1000)}s after canceling review submission ${owner.id}; re-run once App Store Connect has finished canceling it.`);
+        });
+        version = edited ?? version;
+    }
+    if (version !== null) {
+        rows.push(['App Store version', `${inputs.version} (${versionState(version)})`, 'found']);
     }
 
     const keepReleaseType = inputs.releaseType === '';
@@ -368,6 +409,8 @@ const run = async () => {
         )?.data ?? [];
     let submission = draft ?? null;
     if (submission !== null && submission.attributes.state === 'UNRESOLVED_ISSUES') {
+        const staleItems = (await client.get(query(`/reviewSubmissions/${submission.id}/items`, { include: 'appStoreVersion', limit: '50' })))?.data ?? [];
+        assertHoldsOnly(submission, staleItems, version?.id ?? null);
         await step('Cancel review submission', `${submission.id} (UNRESOLVED_ISSUES), its rejected items cannot be resubmitted`, () =>
             client.mutate('PATCH', `/reviewSubmissions/${submission.id}`, {
                 data: { type: 'reviewSubmissions', id: submission.id, attributes: { canceled: true } },

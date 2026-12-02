@@ -17,12 +17,16 @@ What a run does, in order:
    build it fails, because App Store Connect only changes the build of an
    editable version. With `replace-in-review: true` and the version
    `WAITING_FOR_REVIEW` or `IN_REVIEW`, the review submission holding it is
-   canceled instead and the run waits (up to about two minutes) for the version
-   to become editable (`DEVELOPER_REJECTED`), failing closed if it never does;
+   canceled instead, but only when it holds that version alone (any other item,
+   such as an event or custom product page, fails the step before any change,
+   naming the submission and its items), and the run waits up to two minutes
+   (a wall-clock deadline) for the version to become editable
+   (`DEVELOPER_REJECTED`), failing closed if it never does;
    the remaining steps then attach the build and resubmit. Other past-review
    states (`PENDING_DEVELOPER_RELEASE`, `READY_FOR_DISTRIBUTION`, ...) still fail.
-3. Fails closed when the build has no export compliance answer
-   (`usesNonExemptEncryption` unset): set `ITSAppUsesNonExemptEncryption` in
+3. Before any cancel or other change, fails closed when the build is expired
+   or has no export compliance answer (`usesNonExemptEncryption` unset); an
+   `already-submitted` re-run returns earlier and is not affected. Set `ITSAppUsesNonExemptEncryption` in
    `Info.plist` (Expo: `ios.config.usesNonExemptEncryption`) so every build
    carries the answer.
 4. Creates the version when none exists, or renames the one editable version
@@ -32,8 +36,9 @@ What a run does, in order:
 5. Attaches the build, then adds or removes the phased release.
 6. Reuses a `READY_FOR_REVIEW` draft review submission or creates one, adds the
    version to it, and submits it. An `UNRESOLVED_ISSUES` submission (a rejected
-   version) is canceled and replaced by a new one, because its rejected items
-   cannot be resubmitted.
+   version) that holds only this version is canceled and replaced by a new one,
+   because its rejected items cannot be resubmitted; one that holds anything
+   else fails the step untouched.
 
 With `dry-run: true` (the default) only `GET` requests are made; the step
 summary lists every step as `would do`, `unchanged` or `resolved`. A rejected

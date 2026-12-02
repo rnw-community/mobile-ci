@@ -329,6 +329,7 @@ case_start 'a rejected version resubmits through a fresh review submission inste
 dir="$(asc_workspace)"
 rejected_version_routes "$dir" REJECTED build-0
 route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}}]}'
 route "$dir" "PATCH $ASC/reviewSubmissions/sub-old" 200 '{"data":{"id":"sub-old","attributes":{"state":"CANCELING"}}}'
 route "$dir" "POST $ASC/reviewSubmissions" 201 '{"data":{"id":"sub-new","attributes":{"state":"READY_FOR_REVIEW"}}}'
 route "$dir" "GET $ASC/reviewSubmissions/sub-new/items?include=appStoreVersion&limit=50" 200 '{"data":[]}'
@@ -351,6 +352,7 @@ case_start 'a dry run of a rejected version plans the cancel and the new submiss
 dir="$(asc_workspace)"
 rejected_version_routes "$dir" REJECTED build-0
 route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}}]}'
 release "$dir"
 log="$(cat "$dir/log")"
 assert_equals 0 "$STEP_STATUS" "exit status (log: $log)" \
@@ -427,9 +429,9 @@ case_start 'replace-in-review fails closed when the version never becomes editab
 dir="$(asc_workspace)"
 replace_routes "$dir" WAITING_FOR_REVIEW
 route "$dir" "GET $ASC/appStoreVersions/ver-1" 200 '{"data":{"id":"ver-1","attributes":{"appVersionState":"WAITING_FOR_REVIEW","releaseType":"MANUAL"}}}'
-release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true ASC_POLL_INTERVAL_MS=100 ASC_POLL_TIMEOUT_MS=1000
 assert_equals 1 "$STEP_STATUS" 'exit status' \
-    && assert_contains "$(cat "$dir/log")" '::error::version 2.35.0 did not become editable within 12 checks after canceling review submission sub-held' 'error' \
+    && assert_contains "$(cat "$dir/log")" '::error::version 2.35.0 did not become editable within 1s after canceling review submission sub-held' 'error' \
     && assert_equals "PATCH $ASC/reviewSubmissions/sub-held" "$(mutations "$dir")" 'only the cancel was sent' \
     && pass_case
 
@@ -461,5 +463,86 @@ assert_equals 1 "$STEP_STATUS" 'exit status' \
     && assert_contains "$(cat "$dir/log")" '::error::version 2.35.0 is WAITING_FOR_REVIEW with another build, not build 123' 'error' \
     && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
     && pass_case
+
+case_start 'an UNRESOLVED_ISSUES submission that also holds an event item is left untouched'
+dir="$(asc_workspace)"
+rejected_version_routes "$dir" REJECTED build-0
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}},{"id":"item-2","relationships":{"appEvent":{"data":{"id":"event-7"}}}}]}'
+release "$dir" DRY_RUN=false
+log="$(cat "$dir/log")"
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$log" 'review submission sub-old (UNRESOLVED_ISSUES) holds item-1 (appStoreVersion ver-1), item-2 (appEvent event-7)' 'items named' \
+    && assert_not_contains "$(mutations "$dir")" 'reviewSubmissions' 'no submission mutation' \
+    && pass_case
+
+case_start 'an UNRESOLVED_ISSUES submission without the target version is left untouched'
+dir="$(asc_workspace)"
+rejected_version_routes "$dir" REJECTED build-0
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-2","relationships":{"appEvent":{"data":{"id":"event-7"}}}}]}'
+release "$dir" DRY_RUN=false
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" 'holds item-2 (appEvent event-7)' 'items named' \
+    && assert_not_contains "$(mutations "$dir")" 'reviewSubmissions' 'no submission mutation' \
+    && pass_case
+
+case_start 'replace-in-review fails before the cancel when the submission holds a sibling item'
+dir="$(asc_workspace)"
+replace_routes "$dir" WAITING_FOR_REVIEW
+route "$dir" "GET $ASC/reviewSubmissions/sub-held/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}},{"id":"item-3","relationships":{"appCustomProductPageVersion":{"data":{"id":"cpp-2"}}}}]}'
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" 'item-3 (appCustomProductPageVersion cpp-2)' 'sibling named' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
+case_start 'replace-in-review without an export compliance answer fails before the cancel'
+dir="$(asc_workspace)"
+replace_routes "$dir" WAITING_FOR_REVIEW
+route "$dir" "GET $ASC/builds?$BUILDS_QUERY&filter[processingState]=VALID&filter[expired]=false" 200 \
+    '{"data":[{"id":"build-1","attributes":{"version":"123","processingState":"VALID","usesNonExemptEncryption":null}}]}'
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" '::error::build 123 has no export compliance answer' 'error' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
+case_start 'an explicitly selected expired build fails before any change'
+dir="$(asc_workspace)"
+replace_routes "$dir" WAITING_FOR_REVIEW
+route "$dir" "GET $ASC/builds?$BUILDS_QUERY&filter[version]=124" 200 \
+    '{"data":[{"id":"build-2","attributes":{"version":"124","processingState":"VALID","expired":true,"usesNonExemptEncryption":false}}]}'
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true BUILD_NUMBER=124
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" '::error::build 124 of version 2.35.0 is expired' 'error' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
+case_start 'a re-run of an already submitted version stays green even once its build expired'
+dir="$(asc_workspace)"
+route "$dir" "GET $ASC/apps/$APP" 200 '{"data":{"id":"6449440933","attributes":{}}}'
+route "$dir" "GET $ASC/builds?$BUILDS_QUERY&filter[version]=124" 200 \
+    '{"data":[{"id":"build-2","attributes":{"version":"124","processingState":"VALID","expired":true,"usesNonExemptEncryption":false}}]}'
+route "$dir" "GET $VERSIONS&filter[versionString]=2.35.0" 200 '{"data":[{"id":"ver-1","attributes":{"versionString":"2.35.0","appVersionState":"IN_REVIEW"}}]}'
+route "$dir" "GET $ASC/appStoreVersions/ver-1/build" 200 '{"data":{"id":"build-2"}}'
+release "$dir" DRY_RUN=false BUILD_NUMBER=124
+assert_equals 0 "$STEP_STATUS" "exit status (log: $(cat "$dir/log"))" \
+    && assert_equals already-submitted "$(step_output "$dir" result)" 'result' \
+    && pass_case
+
+case_start 'a non-positive or non-numeric poll setting fails before any request'
+failed=false
+for setting in ASC_POLL_INTERVAL_MS=0 ASC_POLL_INTERVAL_MS=abc ASC_POLL_TIMEOUT_MS=-5; do
+    dir="$(asc_workspace)"
+    release "$dir" "$setting"
+    if ! { assert_equals 1 "$STEP_STATUS" "exit status ($setting)" \
+        && assert_contains "$(cat "$dir/log")" 'must be a positive integer number of milliseconds' 'error' \
+        && assert_equals '' "$(requests "$dir")" 'requests'; }; then
+        failed=true
+        break
+    fi
+done
+[ "$failed" = true ] || pass_case
 
 finish_suite

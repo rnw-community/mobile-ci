@@ -50,12 +50,13 @@ the first step then fails naming it.
 4. The build is attached, the phased release added or removed per
    `ios-phased-release`, and the version is added to a draft review
    submission (or a new one) that is then submitted. A rejected version's
-   `UNRESOLVED_ISSUES` submission is canceled and replaced, since its rejected
-   items cannot be resubmitted.
+   `UNRESOLVED_ISSUES` submission is canceled and replaced when it holds only that
+   version, since its rejected items cannot be resubmitted; a submission with
+   any other item fails the job untouched.
 5. A version already `WAITING_FOR_REVIEW` or `IN_REVIEW` with the same build
    changes nothing. With another build the job fails, unless
    `ios-replace-in-review: true`: it then cancels the review submission that
-   holds the version, waits up to about two minutes for the version to become
+   holds the version (only when it holds nothing else), waits up to two minutes for the version to become
    editable (`DEVELOPER_REJECTED`, failing closed otherwise) and continues from
    step 4. A dry run plans this as if the version became editable. Other past
    review states still fail.
