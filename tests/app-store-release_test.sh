@@ -330,6 +330,7 @@ dir="$(asc_workspace)"
 rejected_version_routes "$dir" REJECTED build-0
 route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
 route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old" 200 '{"data":{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}}'
 route "$dir" "PATCH $ASC/reviewSubmissions/sub-old" 200 '{"data":{"id":"sub-old","attributes":{"state":"CANCELING"}}}'
 route "$dir" "POST $ASC/reviewSubmissions" 201 '{"data":{"id":"sub-new","attributes":{"state":"READY_FOR_REVIEW"}}}'
 route "$dir" "GET $ASC/reviewSubmissions/sub-new/items?include=appStoreVersion&limit=50" 200 '{"data":[]}'
@@ -384,6 +385,7 @@ replace_routes() {
     route "$dir" "GET $IN_REVIEW_SUBMISSIONS" 200 '{"data":[{"id":"sub-other","attributes":{"state":"WAITING_FOR_REVIEW"}},{"id":"sub-held","attributes":{"state":"WAITING_FOR_REVIEW"}}]}'
     route "$dir" "GET $ASC/reviewSubmissions/sub-other/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-x","relationships":{"appStoreVersion":{"data":{"id":"ver-other"}}}}]}'
     route "$dir" "GET $ASC/reviewSubmissions/sub-held/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}}]}'
+    route "$dir" "GET $ASC/reviewSubmissions/sub-held" 200 '{"data":{"id":"sub-held","attributes":{"state":"WAITING_FOR_REVIEW"}}}'
     route "$dir" "PATCH $ASC/reviewSubmissions/sub-held" 200 '{"data":{"id":"sub-held","attributes":{"state":"CANCELING"}}}'
     route "$dir" "GET $SUBMISSIONS" 200 '{"data":[]}'
 }
@@ -496,6 +498,18 @@ release "$dir" DRY_RUN=false
 assert_equals 1 "$STEP_STATUS" 'exit status' \
     && assert_contains "$(cat "$dir/log")" 'review submission sub-old (UNRESOLVED_ISSUES) holds item-1' 'submission named' \
     && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
+case_start 'an UNRESOLVED_ISSUES submission resubmitted during the run is not canceled'
+dir="$(asc_workspace)"
+rejected_version_routes "$dir" REJECTED build-0
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old" 200 '{"data":{"id":"sub-old","attributes":{"state":"WAITING_FOR_REVIEW"}}}'
+release "$dir" DRY_RUN=false
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" 'review submission sub-old is now WAITING_FOR_REVIEW' 'change named' \
+    && assert_not_contains "$(mutations "$dir")" 'reviewSubmissions' 'no submission mutation' \
     && pass_case
 
 case_start 'replace-in-review fails before the cancel when the submission holds a sibling item'

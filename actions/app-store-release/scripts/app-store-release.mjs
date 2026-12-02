@@ -231,6 +231,18 @@ const run = async () => {
         rows.push([what, detail, 'done']);
         return result;
     };
+    const listItems = submissionId => client.get(query(`/reviewSubmissions/${submissionId}/items`, { include: 'appStoreVersion', limit: '50' }));
+    const cancelSubmission = (submission, states, versionId, reason) =>
+        step('Cancel review submission', `${submission.id} (${submission.attributes.state}), ${reason}`, async () => {
+            const current = (await client.get(`/reviewSubmissions/${submission.id}`))?.data;
+            if (!states.includes(current?.attributes?.state)) {
+                fail(`review submission ${submission.id} is now ${current?.attributes?.state ?? 'gone'}, not ${submission.attributes.state} as checked; it changed during this run, so it is left untouched. Re-run.`);
+            }
+            assertHoldsOnly(current, await listItems(submission.id), versionId);
+            return client.mutate('PATCH', `/reviewSubmissions/${submission.id}`, {
+                data: { type: 'reviewSubmissions', id: submission.id, attributes: { canceled: true } },
+            });
+        });
 
     let app;
     if (inputs.appId === '') {
@@ -297,7 +309,7 @@ const run = async () => {
         let owner = null;
         let ownerItems = null;
         for (const candidate of submissions) {
-            const candidateItems = await client.get(query(`/reviewSubmissions/${candidate.id}/items`, { include: 'appStoreVersion', limit: '50' }));
+            const candidateItems = await listItems(candidate.id);
             if ((candidateItems?.data ?? []).some(item => item.relationships?.appStoreVersion?.data?.id === version.id)) {
                 owner = candidate;
                 ownerItems = candidateItems;
@@ -308,11 +320,7 @@ const run = async () => {
             fail(`version ${inputs.version} is ${foundState} but no ${REPLACEABLE_STATES.join(' or ')} review submission contains it, so there is nothing to cancel.`);
         }
         assertHoldsOnly(owner, ownerItems, version.id);
-        await step('Cancel review submission', `${owner.id} (${owner.attributes.state}), replacing the build in review`, () =>
-            client.mutate('PATCH', `/reviewSubmissions/${owner.id}`, {
-                data: { type: 'reviewSubmissions', id: owner.id, attributes: { canceled: true } },
-            }),
-        );
+        await cancelSubmission(owner, REPLACEABLE_STATES, version.id, 'replacing the build in review');
         const edited = await step('Wait for version to become editable', inputs.version, async () => {
             const deadline = Date.now() + inputs.pollTimeoutMs;
             while (Date.now() < deadline) {
@@ -344,7 +352,7 @@ const run = async () => {
         )?.data ?? [];
     const staleDraft = draft?.attributes.state === 'UNRESOLVED_ISSUES';
     if (staleDraft) {
-        assertHoldsOnly(draft, await client.get(query(`/reviewSubmissions/${draft.id}/items`, { include: 'appStoreVersion', limit: '50' })), version?.id ?? editable?.id ?? null);
+        assertHoldsOnly(draft, await listItems(draft.id), version?.id ?? editable?.id ?? null);
     }
 
     const keepReleaseType = inputs.releaseType === '';
@@ -415,11 +423,7 @@ const run = async () => {
 
     let submission = draft ?? null;
     if (staleDraft) {
-        await step('Cancel review submission', `${submission.id} (UNRESOLVED_ISSUES), its rejected items cannot be resubmitted`, () =>
-            client.mutate('PATCH', `/reviewSubmissions/${submission.id}`, {
-                data: { type: 'reviewSubmissions', id: submission.id, attributes: { canceled: true } },
-            }),
-        );
+        await cancelSubmission(submission, ['UNRESOLVED_ISSUES'], version.id, 'its rejected items cannot be resubmitted');
         submission = null;
     }
     if (submission === null) {
