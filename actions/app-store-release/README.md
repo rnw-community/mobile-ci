@@ -15,7 +15,12 @@ What a run does, in order:
    `READY_FOR_DISTRIBUTION`, ...) with the same build, the step reports
    `result=already-submitted` and succeeds without a change; with another
    build it fails, because App Store Connect only changes the build of an
-   editable version.
+   editable version. With `replace-in-review: true` and the version
+   `WAITING_FOR_REVIEW` or `IN_REVIEW`, the review submission holding it is
+   canceled instead and the run waits (up to about two minutes) for the version
+   to become editable (`DEVELOPER_REJECTED`), failing closed if it never does;
+   the remaining steps then attach the build and resubmit. Other past-review
+   states (`PENDING_DEVELOPER_RELEASE`, `READY_FOR_DISTRIBUTION`, ...) still fail.
 3. Fails closed when the build has no export compliance answer
    (`usesNonExemptEncryption` unset): set `ITSAppUsesNonExemptEncryption` in
    `Info.plist` (Expo: `ios.config.usesNonExemptEncryption`) so every build
@@ -25,8 +30,10 @@ What a run does, in order:
    `version`, and sets `release-type` (plus `scheduled-release-date`) unless
    it is empty.
 5. Attaches the build, then adds or removes the phased release.
-6. Reuses an open review submission (`READY_FOR_REVIEW` or
-   `UNRESOLVED_ISSUES`) or creates one, adds the version to it, and submits it.
+6. Reuses a `READY_FOR_REVIEW` draft review submission or creates one, adds the
+   version to it, and submits it. An `UNRESOLVED_ISSUES` submission (a rejected
+   version) is canceled and replaced by a new one, because its rejected items
+   cannot be resubmitted.
 
 With `dry-run: true` (the default) only `GET` requests are made; the step
 summary lists every step as `would do`, `unchanged` or `resolved`. A rejected
@@ -48,6 +55,7 @@ them first (for example with fastlane `deliver`, or
 | `release-type` | no | `''` | `MANUAL`, `AFTER_APPROVAL` or `SCHEDULED`. Empty keeps an existing version's release type and creates a new version as `MANUAL`. |
 | `scheduled-release-date` | no | `''` | ISO-8601 date-time of the earliest release; required with `SCHEDULED`, rejected otherwise. |
 | `phased-release` | no | `'false'` | `true` adds Apple's 7-day phased release to the version; `false` removes it. |
+| `replace-in-review` | no | `'false'` | `true` cancels the review submission of a version that is `WAITING_FOR_REVIEW` or `IN_REVIEW` with another build, waits for it to become editable, then attaches the build and resubmits; `false` fails instead. |
 | `dry-run` | no | `'true'` | `true` resolves and prints the plan with read-only calls; `false` changes App Store Connect. |
 | `asc-key-path` | yes | - | Path to the App Store Connect API key (`.p8`) file. |
 | `asc-key-id` | yes | - | App Store Connect API key ID. |

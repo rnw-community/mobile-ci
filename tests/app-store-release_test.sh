@@ -34,6 +34,17 @@ route() {
         '{($key): {status: $status, body: $body}}' >> "$dir/routes.jsonl"
 }
 
+route_sequence() {
+    local dir="$1" key="$2"
+    shift 2
+    local entries='[]'
+    while [ "$#" -gt 0 ]; do
+        entries="$(jq -cn --argjson entries "$entries" --argjson status "$1" --argjson body "$2" '$entries + [{status: $status, body: $body}]')"
+        shift 2
+    done
+    jq -cn --arg key "$key" --argjson entries "$entries" '{($key): $entries}' >> "$dir/routes.jsonl"
+}
+
 base_routes() {
     local dir="$1"
     route "$dir" "GET $ASC/apps/$APP" 200 '{"data":{"id":"6449440933","attributes":{"bundleId":"com.example.app"}}}'
@@ -65,6 +76,8 @@ release() {
         SCHEDULED_RELEASE_DATE='' \
         PHASED_RELEASE='false' \
         DRY_RUN='true' \
+        REPLACE_IN_REVIEW='false' \
+        ASC_POLL_INTERVAL_MS='1' \
         ASC_KEY_PATH="$dir/key.p8" \
         ASC_KEY_ID='ABC123DEFG' \
         ASC_ISSUER_ID='69a6de70-03db-47e3-e053-5b8c7c11a4d1' \
@@ -301,6 +314,152 @@ dir="$(asc_workspace)"
 release "$dir" ASC_KEY_PATH="$dir/absent.p8"
 assert_equals 1 "$STEP_STATUS" 'exit status' \
     && assert_contains "$(cat "$dir/log")" "is not a readable EC private key" 'error' \
+    && pass_case
+
+rejected_version_routes() {
+    local dir="$1" state="$2" build="$3"
+    base_routes "$dir"
+    route "$dir" "GET $VERSIONS&filter[versionString]=2.35.0" 200 '{"data":[{"id":"ver-1","attributes":{"versionString":"2.35.0","appVersionState":"'"$state"'","releaseType":"MANUAL"}}]}'
+    route "$dir" "GET $ASC/appStoreVersions/ver-1/build" 200 "{\"data\":{\"id\":\"$build\"}}"
+    route "$dir" "GET $ASC/appStoreVersions/ver-1/appStoreVersionPhasedRelease" 404 '{"errors":[]}'
+    route "$dir" "PATCH $ASC/appStoreVersions/ver-1/relationships/build" 204 null
+}
+
+case_start 'a rejected version resubmits through a fresh review submission instead of the UNRESOLVED_ISSUES one'
+dir="$(asc_workspace)"
+rejected_version_routes "$dir" REJECTED build-0
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "PATCH $ASC/reviewSubmissions/sub-old" 200 '{"data":{"id":"sub-old","attributes":{"state":"CANCELING"}}}'
+route "$dir" "POST $ASC/reviewSubmissions" 201 '{"data":{"id":"sub-new","attributes":{"state":"READY_FOR_REVIEW"}}}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-new/items?include=appStoreVersion&limit=50" 200 '{"data":[]}'
+route "$dir" "POST $ASC/reviewSubmissionItems" 201 '{"data":{"id":"item-1"}}'
+route "$dir" "PATCH $ASC/reviewSubmissions/sub-new" 200 '{"data":{"id":"sub-new","attributes":{"state":"WAITING_FOR_REVIEW"}}}'
+release "$dir" DRY_RUN=false
+log="$(cat "$dir/log")"
+assert_equals 0 "$STEP_STATUS" "exit status (log: $log)" \
+    && assert_equals "PATCH $ASC/appStoreVersions/ver-1/relationships/build
+PATCH $ASC/reviewSubmissions/sub-old
+POST $ASC/reviewSubmissions
+POST $ASC/reviewSubmissionItems
+PATCH $ASC/reviewSubmissions/sub-new" "$(mutations "$dir")" 'mutating requests in order' \
+    && assert_equals true "$(jq -r 'select(.key == "PATCH '"$ASC"'/reviewSubmissions/sub-old") | .body | fromjson | .data.attributes.canceled' "$dir/requests.jsonl")" 'old submission canceled' \
+    && assert_equals sub-new "$(jq -r 'select(.key == "POST '"$ASC"'/reviewSubmissionItems") | .body | fromjson | .data.relationships.reviewSubmission.data.id' "$dir/requests.jsonl")" 'item added to the new submission' \
+    && assert_equals submitted "$(step_output "$dir" result)" 'result' \
+    && pass_case
+
+case_start 'a dry run of a rejected version plans the cancel and the new submission without mutating'
+dir="$(asc_workspace)"
+rejected_version_routes "$dir" REJECTED build-0
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+release "$dir"
+log="$(cat "$dir/log")"
+assert_equals 0 "$STEP_STATUS" "exit status (log: $log)" \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && assert_contains "$(cat "$dir/summary")" '| Cancel review submission | sub-old (UNRESOLVED_ISSUES)' 'cancel planned' \
+    && assert_contains "$(cat "$dir/summary")" '| Create review submission | IOS | would do |' 'create planned' \
+    && pass_case
+
+case_start 'a READY_FOR_REVIEW draft submission is still reused'
+dir="$(asc_workspace)"
+rejected_version_routes "$dir" PREPARE_FOR_SUBMISSION build-0
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-9","attributes":{"state":"READY_FOR_REVIEW"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-9/items?include=appStoreVersion&limit=50" 200 '{"data":[]}'
+route "$dir" "POST $ASC/reviewSubmissionItems" 201 '{"data":{"id":"item-1"}}'
+route "$dir" "PATCH $ASC/reviewSubmissions/sub-9" 200 '{"data":{"id":"sub-9"}}'
+release "$dir" DRY_RUN=false
+log="$(cat "$dir/log")"
+assert_equals 0 "$STEP_STATUS" "exit status (log: $log)" \
+    && assert_equals "PATCH $ASC/appStoreVersions/ver-1/relationships/build
+POST $ASC/reviewSubmissionItems
+PATCH $ASC/reviewSubmissions/sub-9" "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
+IN_REVIEW_SUBMISSIONS="$ASC/reviewSubmissions?filter[app]=$APP&filter[platform]=IOS&filter[state]=WAITING_FOR_REVIEW,IN_REVIEW&limit=10"
+
+replace_routes() {
+    local dir="$1" state="$2"
+    rejected_version_routes "$dir" "$state" build-0
+    route "$dir" "GET $IN_REVIEW_SUBMISSIONS" 200 '{"data":[{"id":"sub-other","attributes":{"state":"WAITING_FOR_REVIEW"}},{"id":"sub-held","attributes":{"state":"WAITING_FOR_REVIEW"}}]}'
+    route "$dir" "GET $ASC/reviewSubmissions/sub-other/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-x","relationships":{"appStoreVersion":{"data":{"id":"ver-other"}}}}]}'
+    route "$dir" "GET $ASC/reviewSubmissions/sub-held/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}}]}'
+    route "$dir" "PATCH $ASC/reviewSubmissions/sub-held" 200 '{"data":{"id":"sub-held","attributes":{"state":"CANCELING"}}}'
+    route "$dir" "GET $SUBMISSIONS" 200 '{"data":[]}'
+}
+
+case_start 'replace-in-review cancels the submission holding the version, waits for it to be editable, attaches and submits'
+dir="$(asc_workspace)"
+replace_routes "$dir" WAITING_FOR_REVIEW
+route_sequence "$dir" "GET $ASC/appStoreVersions/ver-1" \
+    200 '{"data":{"id":"ver-1","attributes":{"appVersionState":"WAITING_FOR_REVIEW","releaseType":"MANUAL"}}}' \
+    200 '{"data":{"id":"ver-1","attributes":{"appVersionState":"WAITING_FOR_REVIEW","releaseType":"MANUAL"}}}' \
+    200 '{"data":{"id":"ver-1","attributes":{"appVersionState":"DEVELOPER_REJECTED","releaseType":"MANUAL"}}}'
+route "$dir" "POST $ASC/reviewSubmissions" 201 '{"data":{"id":"sub-new","attributes":{"state":"READY_FOR_REVIEW"}}}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-new/items?include=appStoreVersion&limit=50" 200 '{"data":[]}'
+route "$dir" "POST $ASC/reviewSubmissionItems" 201 '{"data":{"id":"item-2"}}'
+route "$dir" "PATCH $ASC/reviewSubmissions/sub-new" 200 '{"data":{"id":"sub-new"}}'
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true
+log="$(cat "$dir/log")"
+assert_equals 0 "$STEP_STATUS" "exit status (log: $log)" \
+    && assert_equals "PATCH $ASC/reviewSubmissions/sub-held
+PATCH $ASC/appStoreVersions/ver-1/relationships/build
+POST $ASC/reviewSubmissions
+POST $ASC/reviewSubmissionItems
+PATCH $ASC/reviewSubmissions/sub-new" "$(mutations "$dir")" 'mutating requests in order' \
+    && assert_equals 3 "$(requests "$dir" | grep -c "^GET $ASC/appStoreVersions/ver-1\$")" 'version polls' \
+    && assert_equals true "$(jq -r 'select(.key == "PATCH '"$ASC"'/reviewSubmissions/sub-held") | .body | fromjson | .data.attributes.canceled' "$dir/requests.jsonl")" 'canceled' \
+    && assert_equals submitted "$(step_output "$dir" result)" 'result' \
+    && pass_case
+
+case_start 'a dry run with replace-in-review plans the cancel and continues without mutating'
+dir="$(asc_workspace)"
+replace_routes "$dir" IN_REVIEW
+release "$dir" REPLACE_IN_REVIEW=true
+log="$(cat "$dir/log")"
+assert_equals 0 "$STEP_STATUS" "exit status (log: $log)" \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && assert_contains "$(cat "$dir/summary")" '| Cancel review submission | sub-held (WAITING_FOR_REVIEW)' 'cancel planned' \
+    && assert_contains "$(cat "$dir/summary")" '| Wait for version to become editable | 2.35.0 | would do |' 'wait planned' \
+    && assert_contains "$(cat "$dir/summary")" '| Attach build | 123 | would do |' 'attach planned' \
+    && assert_equals planned "$(step_output "$dir" result)" 'result' \
+    && pass_case
+
+case_start 'replace-in-review fails closed when the version never becomes editable'
+dir="$(asc_workspace)"
+replace_routes "$dir" WAITING_FOR_REVIEW
+route "$dir" "GET $ASC/appStoreVersions/ver-1" 200 '{"data":{"id":"ver-1","attributes":{"appVersionState":"WAITING_FOR_REVIEW","releaseType":"MANUAL"}}}'
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" '::error::version 2.35.0 did not become editable within 12 checks after canceling review submission sub-held' 'error' \
+    && assert_equals "PATCH $ASC/reviewSubmissions/sub-held" "$(mutations "$dir")" 'only the cancel was sent' \
+    && pass_case
+
+case_start 'replace-in-review does not rescue other past-review states'
+dir="$(asc_workspace)"
+base_routes "$dir"
+route "$dir" "GET $VERSIONS&filter[versionString]=2.35.0" 200 '{"data":[{"id":"ver-1","attributes":{"versionString":"2.35.0","appVersionState":"PENDING_DEVELOPER_RELEASE"}}]}'
+route "$dir" "GET $ASC/appStoreVersions/ver-1/build" 200 '{"data":{"id":"build-0"}}'
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" '::error::version 2.35.0 is PENDING_DEVELOPER_RELEASE with another build' 'error' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
+case_start 'replace-in-review defaults to false and rejects a non-boolean'
+dir="$(asc_workspace)"
+base_routes "$dir"
+release "$dir" REPLACE_IN_REVIEW=maybe
+assert_equals false "$(action_input_default "$ACTION" replace-in-review)" 'default' \
+    && assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" "::error::replace-in-review must be 'true' or 'false'" 'error' \
+    && pass_case
+
+case_start 'replace-in-review off keeps the failure for a version waiting for review with another build'
+dir="$(asc_workspace)"
+replace_routes "$dir" WAITING_FOR_REVIEW
+release "$dir" DRY_RUN=false
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" '::error::version 2.35.0 is WAITING_FOR_REVIEW with another build, not build 123' 'error' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
     && pass_case
 
 finish_suite

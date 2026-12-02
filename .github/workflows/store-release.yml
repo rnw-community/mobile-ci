@@ -82,6 +82,14 @@ on:
                 type: boolean
                 required: false
                 default: false
+            ios-replace-in-review:
+                description: >-
+                    When the iOS version is WAITING_FOR_REVIEW or IN_REVIEW with another
+                    build, cancel its review submission, wait for it to become editable,
+                    attach the build and resubmit. False fails instead.
+                type: boolean
+                required: false
+                default: false
             android-package:
                 description: Android application id.
                 type: string
@@ -281,6 +289,7 @@ jobs:
                   release-type: ${{ inputs.ios-release-type }}
                   scheduled-release-date: ${{ inputs.ios-scheduled-release-date }}
                   phased-release: ${{ inputs.ios-phased-release }}
+                  replace-in-review: ${{ inputs.ios-replace-in-review }}
                   dry-run: ${{ inputs.dry-run }}
                   asc-key-path: ${{ steps.keys.outputs.asc-key-path }}
                   asc-key-id: ${{ secrets.ASC_KEY_ID }}

@@ -48,8 +48,17 @@ the first step then fails naming it.
    any change: set `ITSAppUsesNonExemptEncryption` in `Info.plist` (Expo:
    `ios.config.usesNonExemptEncryption: false`).
 4. The build is attached, the phased release added or removed per
-   `ios-phased-release`, and the version is added to an open review
-   submission (or a new one) that is then submitted.
+   `ios-phased-release`, and the version is added to a draft review
+   submission (or a new one) that is then submitted. A rejected version's
+   `UNRESOLVED_ISSUES` submission is canceled and replaced, since its rejected
+   items cannot be resubmitted.
+5. A version already `WAITING_FOR_REVIEW` or `IN_REVIEW` with the same build
+   changes nothing. With another build the job fails, unless
+   `ios-replace-in-review: true`: it then cancels the review submission that
+   holds the version, waits up to about two minutes for the version to become
+   editable (`DEVELOPER_REJECTED`, failing closed otherwise) and continues from
+   step 4. A dry run plans this as if the version became editable. Other past
+   review states still fail.
 
 A rejected call fails with App Store Connect's error list, including the
 `associatedErrors` naming a missing screenshot set or metadata field. Upload
@@ -90,6 +99,7 @@ tracks and discards it. Full behaviour:
 | `ios-release-type` | string | no | `''` | `MANUAL`, `AFTER_APPROVAL` or `SCHEDULED`: what happens once the version is approved. Empty keeps an existing version's release type and creates a new version as `MANUAL`. |
 | `ios-scheduled-release-date` | string | no | `''` | ISO-8601 earliest release date-time; required with `SCHEDULED`, rejected otherwise. |
 | `ios-phased-release` | boolean | no | `false` | Release over Apple's 7-day phased rollout once the version goes live. |
+| `ios-replace-in-review` | boolean | no | `false` | Cancel the review submission of a version that is `WAITING_FOR_REVIEW` or `IN_REVIEW` with another build, wait for it to become editable, attach the build and resubmit. `false` fails instead. |
 | `android-package` | string | for `android` | `''` | Android application id. |
 | `android-from-track` | string | no | `internal` | Track the build is promoted from. |
 | `android-to-track` | string | no | `production` | Track the build is promoted to. |
