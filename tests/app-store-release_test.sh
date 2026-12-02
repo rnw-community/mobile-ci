@@ -522,6 +522,17 @@ assert_equals 1 "$STEP_STATUS" 'exit status' \
     && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
     && pass_case
 
+case_start 'replace-in-review checks an unrelated UNRESOLVED_ISSUES submission before canceling anything'
+dir="$(asc_workspace)"
+replace_routes "$dir" WAITING_FOR_REVIEW
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-event","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-event/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-9","relationships":{"appEvent":{"data":{"id":"event-1"}}}}]}'
+release "$dir" DRY_RUN=false REPLACE_IN_REVIEW=true
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" 'review submission sub-event (UNRESOLVED_ISSUES) holds item-9 (appEvent event-1)' 'blocking submission named' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
 case_start 'replace-in-review without an export compliance answer fails before the cancel'
 dir="$(asc_workspace)"
 replace_routes "$dir" WAITING_FOR_REVIEW

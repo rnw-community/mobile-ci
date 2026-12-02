@@ -294,6 +294,23 @@ const run = async () => {
         fail(`build ${buildNumber} has no export compliance answer (usesNonExemptEncryption is unset). Set ITSAppUsesNonExemptEncryption in Info.plist (expo: ios.config.usesNonExemptEncryption) or answer it for this build in App Store Connect, then re-run.`);
     }
 
+    const [editable] = version === null ? await findVersions({ 'filter[appVersionState]': EDITABLE_STATES.join(',') }) : [];
+    const [draft] =
+        (
+            await client.get(
+                query('/reviewSubmissions', {
+                    'filter[app]': inputs.appId,
+                    'filter[platform]': 'IOS',
+                    'filter[state]': REUSABLE_SUBMISSION_STATES.join(','),
+                    limit: '1',
+                }),
+            )
+        )?.data ?? [];
+    const staleDraft = draft?.attributes.state === 'UNRESOLVED_ISSUES';
+    if (staleDraft) {
+        assertHoldsOnly(draft, await listItems(draft.id), version?.id ?? editable?.id ?? null);
+    }
+
     if (needsReplace) {
         const submissions =
             (
@@ -336,23 +353,6 @@ const run = async () => {
     }
     if (version !== null) {
         rows.push(['App Store version', `${inputs.version} (${versionState(version)})`, 'found']);
-    }
-
-    const [editable] = version === null ? await findVersions({ 'filter[appVersionState]': EDITABLE_STATES.join(',') }) : [];
-    const [draft] =
-        (
-            await client.get(
-                query('/reviewSubmissions', {
-                    'filter[app]': inputs.appId,
-                    'filter[platform]': 'IOS',
-                    'filter[state]': REUSABLE_SUBMISSION_STATES.join(','),
-                    limit: '1',
-                }),
-            )
-        )?.data ?? [];
-    const staleDraft = draft?.attributes.state === 'UNRESOLVED_ISSUES';
-    if (staleDraft) {
-        assertHoldsOnly(draft, await listItems(draft.id), version?.id ?? editable?.id ?? null);
     }
 
     const keepReleaseType = inputs.releaseType === '';
