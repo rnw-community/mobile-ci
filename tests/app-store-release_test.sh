@@ -473,7 +473,7 @@ release "$dir" DRY_RUN=false
 log="$(cat "$dir/log")"
 assert_equals 1 "$STEP_STATUS" 'exit status' \
     && assert_contains "$log" 'review submission sub-old (UNRESOLVED_ISSUES) holds item-1 (appStoreVersion ver-1), item-2 (appEvent event-7)' 'items named' \
-    && assert_not_contains "$(mutations "$dir")" 'reviewSubmissions' 'no submission mutation' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
     && pass_case
 
 case_start 'an UNRESOLVED_ISSUES submission without the target version is left untouched'
@@ -484,7 +484,18 @@ route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&l
 release "$dir" DRY_RUN=false
 assert_equals 1 "$STEP_STATUS" 'exit status' \
     && assert_contains "$(cat "$dir/log")" 'holds item-2 (appEvent event-7)' 'items named' \
-    && assert_not_contains "$(mutations "$dir")" 'reviewSubmissions' 'no submission mutation' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
+    && pass_case
+
+case_start 'an UNRESOLVED_ISSUES submission whose items page has a next page is left untouched'
+dir="$(asc_workspace)"
+rejected_version_routes "$dir" REJECTED build-0
+route "$dir" "GET $SUBMISSIONS" 200 '{"data":[{"id":"sub-old","attributes":{"state":"UNRESOLVED_ISSUES"}}]}'
+route "$dir" "GET $ASC/reviewSubmissions/sub-old/items?include=appStoreVersion&limit=50" 200 '{"data":[{"id":"item-1","relationships":{"appStoreVersion":{"data":{"id":"ver-1"}}}}],"links":{"next":"https://api.appstoreconnect.apple.com/v1/reviewSubmissions/sub-old/items?cursor=x"}}'
+release "$dir" DRY_RUN=false
+assert_equals 1 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(cat "$dir/log")" 'review submission sub-old (UNRESOLVED_ISSUES) holds item-1' 'submission named' \
+    && assert_equals '' "$(mutations "$dir")" 'mutating requests' \
     && pass_case
 
 case_start 'replace-in-review fails before the cancel when the submission holds a sibling item'

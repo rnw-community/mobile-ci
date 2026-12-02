@@ -38,7 +38,7 @@ What a run does, in order:
    version to it, and submits it. An `UNRESOLVED_ISSUES` submission (a rejected
    version) that holds only this version is canceled and replaced by a new one,
    because its rejected items cannot be resubmitted; one that holds anything
-   else fails the step untouched.
+   else fails the step before any change to the version.
 
 With `dry-run: true` (the default) only `GET` requests are made; the step
 summary lists every step as `would do`, `unchanged` or `resolved`. A rejected

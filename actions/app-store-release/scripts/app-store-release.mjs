@@ -188,8 +188,9 @@ const describeItems = items =>
               })
               .join(', ');
 
-const assertHoldsOnly = (submission, items, versionId) => {
-    const only = items.length === 1 && versionId !== null && items[0].relationships?.appStoreVersion?.data?.id === versionId;
+const assertHoldsOnly = (submission, page, versionId) => {
+    const items = page?.data ?? [];
+    const only = items.length === 1 && !page?.links?.next && versionId !== null && items[0].relationships?.appStoreVersion?.data?.id === versionId;
     if (!only) {
         fail(
             `review submission ${submission.id} (${submission.attributes.state}) holds ${describeItems(items)}, not only the App Store version being released, so it is left untouched. Resolve it in App Store Connect (resubmit or remove the other items), then re-run.`,
@@ -294,10 +295,10 @@ const run = async () => {
                 )
             )?.data ?? [];
         let owner = null;
-        let ownerItems = [];
+        let ownerItems = null;
         for (const candidate of submissions) {
-            const candidateItems = (await client.get(query(`/reviewSubmissions/${candidate.id}/items`, { include: 'appStoreVersion', limit: '50' })))?.data ?? [];
-            if (candidateItems.some(item => item.relationships?.appStoreVersion?.data?.id === version.id)) {
+            const candidateItems = await client.get(query(`/reviewSubmissions/${candidate.id}/items`, { include: 'appStoreVersion', limit: '50' }));
+            if ((candidateItems?.data ?? []).some(item => item.relationships?.appStoreVersion?.data?.id === version.id)) {
                 owner = candidate;
                 ownerItems = candidateItems;
                 break;
@@ -319,7 +320,7 @@ const run = async () => {
                 if (EDITABLE_STATES.includes(versionState(current))) {
                     return current;
                 }
-                await new Promise(resolve => setTimeout(resolve, inputs.pollIntervalMs));
+                await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(inputs.pollIntervalMs, deadline - Date.now()))));
             }
             return fail(`version ${inputs.version} did not become editable within ${Math.round(inputs.pollTimeoutMs / 1000)}s after canceling review submission ${owner.id}; re-run once App Store Connect has finished canceling it.`);
         });
@@ -327,6 +328,23 @@ const run = async () => {
     }
     if (version !== null) {
         rows.push(['App Store version', `${inputs.version} (${versionState(version)})`, 'found']);
+    }
+
+    const [editable] = version === null ? await findVersions({ 'filter[appVersionState]': EDITABLE_STATES.join(',') }) : [];
+    const [draft] =
+        (
+            await client.get(
+                query('/reviewSubmissions', {
+                    'filter[app]': inputs.appId,
+                    'filter[platform]': 'IOS',
+                    'filter[state]': REUSABLE_SUBMISSION_STATES.join(','),
+                    limit: '1',
+                }),
+            )
+        )?.data ?? [];
+    const staleDraft = draft?.attributes.state === 'UNRESOLVED_ISSUES';
+    if (staleDraft) {
+        assertHoldsOnly(draft, await client.get(query(`/reviewSubmissions/${draft.id}/items`, { include: 'appStoreVersion', limit: '50' })), version?.id ?? editable?.id ?? null);
     }
 
     const keepReleaseType = inputs.releaseType === '';
@@ -337,7 +355,6 @@ const run = async () => {
               ...(inputs.scheduledReleaseDate !== null && { earliestReleaseDate: inputs.scheduledReleaseDate }),
           };
     if (version === null) {
-        const [editable] = await findVersions({ 'filter[appVersionState]': EDITABLE_STATES.join(',') });
         if (editable) {
             version = editable;
             attachedBuildId = (await client.get(`/appStoreVersions/${version.id}/build`))?.data?.id ?? null;
@@ -396,21 +413,8 @@ const run = async () => {
         rows.push(['Phased release', inputs.phasedRelease ? 'enabled' : 'disabled', 'unchanged']);
     }
 
-    const [draft] =
-        (
-            await client.get(
-                query('/reviewSubmissions', {
-                    'filter[app]': inputs.appId,
-                    'filter[platform]': 'IOS',
-                    'filter[state]': REUSABLE_SUBMISSION_STATES.join(','),
-                    limit: '1',
-                }),
-            )
-        )?.data ?? [];
     let submission = draft ?? null;
-    if (submission !== null && submission.attributes.state === 'UNRESOLVED_ISSUES') {
-        const staleItems = (await client.get(query(`/reviewSubmissions/${submission.id}/items`, { include: 'appStoreVersion', limit: '50' })))?.data ?? [];
-        assertHoldsOnly(submission, staleItems, version?.id ?? null);
+    if (staleDraft) {
         await step('Cancel review submission', `${submission.id} (UNRESOLVED_ISSUES), its rejected items cannot be resubmitted`, () =>
             client.mutate('PATCH', `/reviewSubmissions/${submission.id}`, {
                 data: { type: 'reviewSubmissions', id: submission.id, attributes: { canceled: true } },
