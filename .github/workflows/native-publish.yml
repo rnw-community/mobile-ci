@@ -257,6 +257,16 @@ on:
                 type: boolean
                 required: false
                 default: true
+            ios-background-modes:
+                description: >-
+                    Whitespace- or comma-separated UIBackgroundModes the iOS app may ship,
+                    e.g. "processing remote-notification". After eas build, the built
+                    .ipa's Info.plist is read and the job fails when its UIBackgroundModes
+                    differ from this set, before anything is uploaded or submitted. Empty
+                    (the default) skips the check.
+                type: string
+                required: false
+                default: ''
             android-lint-gate-gradle-cache:
                 description: >-
                     Restore and save the Gradle User Home (caches + wrapper) in the
@@ -1392,6 +1402,51 @@ jobs:
                     --non-interactive \
                     --output "$output_path" 2>&1 | LC_ALL=C sed -E 's#[A-Za-z0-9+/=]{128,}#[REDACTED encoded build payload]#g'
                   echo "artifact-path=$output_path" >> "$GITHUB_OUTPUT"
+
+            - name: Check iOS background modes
+              if: inputs.ios-background-modes != ''
+              shell: bash
+              env:
+                  ALLOWED_MODES: ${{ inputs.ios-background-modes }}
+                  ARTIFACT_PATH: ${{ steps.build.outputs.artifact-path }}
+              run: |
+                  set -euo pipefail
+                  export LC_ALL=C
+                  extract_dir="$(mktemp -d "$RUNNER_TEMP/ios-background-modes-XXXXXX")"
+                  trap 'rm -rf "$extract_dir"' EXIT
+                  if ! unzip -q "$ARTIFACT_PATH" 'Payload/*.app/Info.plist' -d "$extract_dir"; then
+                    echo "::error::Could not extract Payload/*.app/Info.plist from $ARTIFACT_PATH."
+                    exit 1
+                  fi
+                  plists=("$extract_dir"/Payload/*.app/Info.plist)
+                  if [ "${#plists[@]}" -ne 1 ] || [ ! -f "${plists[0]}" ]; then
+                    echo "::error::Expected exactly one Payload/*.app/Info.plist in $ARTIFACT_PATH, found ${#plists[@]}."
+                    exit 1
+                  fi
+                  if modes_json="$(plutil -extract UIBackgroundModes json -o - "${plists[0]}" 2>"$extract_dir/plutil.err")"; then
+                    actual="$(printf '%s' "$modes_json" | jq -r '.[]' | sort -u)"
+                  else
+                    case "$(cat "$extract_dir/plutil.err")" in
+                      *"No value at that key path"*) actual='' ;;
+                      *)
+                        echo "::error::Could not read UIBackgroundModes from the built Info.plist: $(cat "$extract_dir/plutil.err")"
+                        exit 1
+                        ;;
+                    esac
+                  fi
+                  allowed="$(printf '%s\n' "$ALLOWED_MODES" | tr -s '[:space:],' '\n' | sed '/^$/d' | sort -u)"
+                  extra="$(comm -13 <(printf '%s\n' "$allowed" | sed '/^$/d') <(printf '%s\n' "$actual" | sed '/^$/d') | paste -sd ' ' -)"
+                  missing="$(comm -23 <(printf '%s\n' "$allowed" | sed '/^$/d') <(printf '%s\n' "$actual" | sed '/^$/d') | paste -sd ' ' -)"
+                  if [ -n "$extra" ]; then
+                    echo "::error::The built app declares UIBackgroundModes that ios-background-modes does not allow: $extra. Each background mode needs a user-facing feature App Review can see (Guideline 2.5.4); allow it only if the app has one, otherwise remove it, typically from a config plugin option that added it."
+                  fi
+                  if [ -n "$missing" ]; then
+                    echo "::error::The built app lacks UIBackgroundModes that ios-background-modes declares: $missing. Remove them from ios-background-modes or restore them in the app config."
+                  fi
+                  if [ -n "$extra" ] || [ -n "$missing" ]; then
+                    exit 1
+                  fi
+                  echo "UIBackgroundModes match the declared set: ${actual:-none}."
 
             - name: Upload iOS build artifact
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
