@@ -68,6 +68,14 @@ describe('freeDevices', () => {
         assert.deepEqual(seen[0], { url: 'https://farm.test/v1/status', auth: 'Bearer tok' });
     });
 
+    it("caps the platform's free devices by the farm-wide device cap", async () => {
+        const capped = { capacity: { ios: { limit: 10, used: 10, warm: 1 }, android: { limit: 5, used: 3, warm: 0 }, global: { maxRunning: 13 } } };
+        const full = { capacity: { ...capped.capacity, ios: { limit: 10, used: 10, warm: 0 } } };
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', (async () => json(capped)) as typeof fetch), 1);
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', (async () => json(full)) as typeof fetch), 0);
+        assert.equal(await freeDevices('https://farm.test', 't', 'ios', (async () => json(capped)) as typeof fetch), 1);
+    });
+
     it('is undefined, never an error, when the farm does not say', async () => {
         const cases: (() => Promise<Response>)[] = [
             async () => json(status, 503),

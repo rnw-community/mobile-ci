@@ -192,11 +192,15 @@ if assert_equals 3 "$STEP_STATUS" 'status'; then
     pass_case
 fi
 
-# capture_android <app file> - the Android run step against a farm reporting 1 free emulator and 3 free simulators.
+# capture_android <app file> [farm status] - the Android run step against a farm reporting, by default, 1 free emulator
+# and 3 free simulators.
 capture_android() {
     dir="$(new_workflow_workspace "$WORKFLOW" capture-android-e2e 'Run the e2e capture')"
     printf 'apk' > "$dir/work/app-release.apk"
-    stub "$dir" curl "printf '%s' '{\"capacity\":{\"ios\":{\"limit\":3,\"used\":0},\"android\":{\"limit\":2,\"used\":1}}}'"
+    farm='{"capacity":{"ios":{"limit":3,"used":0},"android":{"limit":2,"used":1}}}'
+    printf '%s' "${2:-$farm}" > "$dir/farm.json"
+    # shellcheck disable=SC2016 # expanded when the stub runs.
+    stub "$dir" curl 'cat "$(dirname "$0")/../farm.json"'
     run_step "$dir" E2E_COMMAND="printf '%s %s' \"\$E2E_PLATFORM\" \"\$E2E_WORKERS\" > seen && mkdir -p .e2e && printf '%s' '$(report passed 2 0)' > .e2e/report.json" \
         E2E_PLATFORM=android E2E_APP_PATH="$dir/work/$1" E2E_APP_ID=com.example.app E2E_TARGET=app \
         E2E_WORKERS=4 E2E_RETRIES=0 E2E_SESSION=s SCREENSHOT_PLAN=plan.json SCREENSHOT_DEVICE=Phone \
@@ -209,6 +213,13 @@ capture_android app-release.apk
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     && assert_equals 'android 1' "$(cat "$dir/work/seen")" 'platform and workers' \
     && assert_contains "$(cat "$dir/log")" '1 free android devices' 'notice'; then
+    pass_case
+fi
+
+case_start 'the farm-wide device cap bounds the Android capture below its free Android slots'
+capture_android app-release.apk '{"capacity":{"ios":{"limit":3,"used":3,"warm":1},"android":{"limit":4,"used":0},"global":{"maxRunning":3}}}'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 'android 1' "$(cat "$dir/work/seen")" 'platform and workers'; then
     pass_case
 fi
 

@@ -46,10 +46,16 @@ export const pause: Pause = (ms, signal) =>
         signal.addEventListener('abort', onAbort, { once: true });
     });
 
+type Capacity = { limit?: unknown; used?: unknown; warm?: unknown };
+
+/** Devices a platform holds: leased ones, warm ones counting as free. */
+const held = ({ used = 0, warm = 0 }: Capacity): number => (typeof used === 'number' ? used : 0) - (typeof warm === 'number' ? warm : 0);
+
 /**
  * The platform's free devices on the farm (`GET /v1/status`: limit minus devices leased, warm
- * ones counting as free), or undefined when the farm does not say. Never throws: an unknown
- * count lets the slot ask for a lease and get the farm's own answer.
+ * ones counting as free), capped by the farm-wide `global.maxRunning` the platforms share, or
+ * undefined when the farm does not say. Never throws: an unknown count lets the slot ask for a
+ * lease and get the farm's own answer.
  */
 export async function freeDevices(url: string, token: string, platform: Platform, fetchImpl: typeof fetch = fetch): Promise<number | undefined> {
     try {
@@ -60,12 +66,18 @@ export async function freeDevices(url: string, token: string, platform: Platform
         if (!response.ok) {
             return undefined;
         }
-        const body = (await response.json()) as { capacity?: Partial<Record<Platform, { limit?: unknown; used?: unknown; warm?: unknown }>> };
+        const body = (await response.json()) as { capacity?: Partial<Record<Platform, Capacity>> & { global?: { maxRunning?: unknown } } };
         const { limit, used = 0, warm = 0 } = body.capacity?.[platform] ?? {};
         if (typeof limit !== 'number' || typeof used !== 'number' || typeof warm !== 'number') {
             return undefined;
         }
-        return limit - (used - warm);
+        const free = limit - (used - warm);
+        const shared = body.capacity?.global?.maxRunning;
+        if (typeof shared !== 'number') {
+            return free;
+        }
+        const platforms = [body.capacity?.ios, body.capacity?.android].filter((entry): entry is Capacity => typeof entry?.limit === 'number');
+        return Math.min(free, shared - platforms.reduce((sum, entry) => sum + held(entry), 0));
     } catch {
         return undefined;
     }
