@@ -46,10 +46,14 @@ export const pause: Pause = (ms, signal) =>
         signal.addEventListener('abort', onAbort, { once: true });
     });
 
+const count = (value: unknown): number => (typeof value === 'number' ? value : 0);
+
 /**
  * The platform's free devices on the farm (`GET /v1/status`: limit minus devices leased, warm
- * ones counting as free), or undefined when the farm does not say. Never throws: an unknown
- * count lets the slot ask for a lease and get the farm's own answer.
+ * ones counting as free), capped by the farm-wide slots the farm admits a lease by (`global`:
+ * `maxRunning` minus running and reserved devices, warm ones counting as free), or
+ * undefined when the farm does not say. Never throws: an unknown count lets the slot ask for a
+ * lease and get the farm's own answer.
  */
 export async function freeDevices(url: string, token: string, platform: Platform, fetchImpl: typeof fetch = fetch): Promise<number | undefined> {
     try {
@@ -60,12 +64,20 @@ export async function freeDevices(url: string, token: string, platform: Platform
         if (!response.ok) {
             return undefined;
         }
-        const body = (await response.json()) as { capacity?: Partial<Record<Platform, { limit?: unknown; used?: unknown; warm?: unknown }>> };
+        const body = (await response.json()) as {
+            capacity?: Partial<Record<Platform, { limit?: unknown; used?: unknown; warm?: unknown }>> & {
+                global?: { maxRunning?: unknown; running?: unknown; reserved?: unknown; warm?: unknown };
+            };
+        };
         const { limit, used = 0, warm = 0 } = body.capacity?.[platform] ?? {};
         if (typeof limit !== 'number' || typeof used !== 'number' || typeof warm !== 'number') {
             return undefined;
         }
-        return limit - (used - warm);
+        const free = limit - (used - warm);
+        const global = body.capacity?.global;
+        return typeof global?.maxRunning === 'number'
+            ? Math.min(free, global.maxRunning - count(global.running) - count(global.reserved) + count(global.warm))
+            : free;
     } catch {
         return undefined;
     }

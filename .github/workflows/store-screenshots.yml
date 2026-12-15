@@ -2639,7 +2639,7 @@ jobs:
                   export E2E_WORKERS
                   free=$(printf 'Authorization: Bearer %s\n' "$SIMLOCK_TOKEN" \
                     | curl -fsS -m 15 -H @- "${SIMLOCK_URL%/}/v1/status" 2>/dev/null \
-                    | jq -r --arg platform "$E2E_PLATFORM" '.capacity[$platform] | if .limit == null then empty else ([.limit - ((.used // 0) - (.warm // 0)), 0] | max) end' 2>/dev/null || true)
+                    | jq -r --arg platform "$E2E_PLATFORM" '.capacity as $c | $c[$platform] | if .limit == null then empty else ([([.limit - ((.used // 0) - (.warm // 0))] + [$c.global | objects | select(.maxRunning | type == "number") | .maxRunning - (.running // 0) - (.reserved // 0) + (.warm // 0)] | min), 0] | max) end' 2>/dev/null || true)
                   case "$free" in
                     '' | *[!0-9]*) echo "::notice::The farm did not report its free $E2E_PLATFORM capacity; running $E2E_WORKERS workers as asked." ;;
                     *)
@@ -2871,7 +2871,7 @@ jobs:
                   export E2E_WORKERS
                   free=$(printf 'Authorization: Bearer %s\n' "$SIMLOCK_TOKEN" \
                     | curl -fsS -m 15 -H @- "${SIMLOCK_URL%/}/v1/status" 2>/dev/null \
-                    | jq -r --arg platform "$E2E_PLATFORM" '.capacity[$platform] | if .limit == null then empty else ([.limit - ((.used // 0) - (.warm // 0)), 0] | max) end' 2>/dev/null || true)
+                    | jq -r --arg platform "$E2E_PLATFORM" '.capacity as $c | $c[$platform] | if .limit == null then empty else ([([.limit - ((.used // 0) - (.warm // 0))] + [$c.global | objects | select(.maxRunning | type == "number") | .maxRunning - (.running // 0) - (.reserved // 0) + (.warm // 0)] | min), 0] | max) end' 2>/dev/null || true)
                   case "$free" in
                     '' | *[!0-9]*) echo "::notice::The farm did not report its free $E2E_PLATFORM capacity; running $E2E_WORKERS workers as asked." ;;
                     *)

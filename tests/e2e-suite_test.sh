@@ -294,6 +294,14 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     pass_case
 fi
 
+case_start "the farm-wide device cap bounds the workers below the platform's free devices"
+FARM='{"capacity":{"ios":{"limit":10,"used":9,"warm":1},"android":{"limit":5,"used":2},"global":{"maxRunning":12,"running":9,"reserved":2,"warm":1}}}' capacity android 4 '[]'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 2 free android devices; running 2 workers instead of 4.' 'notice' \
+    && assert_equals 2 "$(cat "$dir/work/workers")" 'E2E_WORKERS'; then
+    pass_case
+fi
+
 case_start 'workers within capacity are kept'
 capacity ios 2 '[]'
 if assert_equals 2 "$(cat "$dir/work/workers")" 'workers'; then pass_case; fi
@@ -389,6 +397,14 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     && assert_equals 2 "$(capacity_polls)" 'polls' \
     && assert_contains "$(cat "$dir/log")" "::notice::The farm has 1 free ios devices; waiting up to $FULL_WAIT minutes for all 2 before running fewer workers." 'waiting' \
     && assert_equals 0 "$(log_count 'workers instead of')" 'downscale'; then
+    pass_case
+fi
+
+case_start "an idle farm with fewer farm-wide slots than the platform's limit runs on them at once"
+BUSY_FULL_WAIT="$FULL_WAIT" busy 10 10 '{"capacity":{"ios":{"limit":12,"used":0},"global":{"maxRunning":8,"running":0,"reserved":0,"warm":0}}}'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 0 "$(capacity_polls)" 'polls' \
+    && assert_equals 8 "$(cat "$dir/work/workers")" 'workers'; then
     pass_case
 fi
 
