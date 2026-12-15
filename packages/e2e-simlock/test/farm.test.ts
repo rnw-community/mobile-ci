@@ -68,12 +68,17 @@ describe('freeDevices', () => {
         assert.deepEqual(seen[0], { url: 'https://farm.test/v1/status', auth: 'Bearer tok' });
     });
 
-    it("caps the platform's free devices by the farm-wide device cap", async () => {
-        const capped = { capacity: { ios: { limit: 10, used: 10, warm: 1 }, android: { limit: 5, used: 3, warm: 0 }, global: { maxRunning: 13 } } };
-        const full = { capacity: { ...capped.capacity, ios: { limit: 10, used: 10, warm: 0 } } };
-        assert.equal(await freeDevices('https://farm.test', 't', 'android', (async () => json(capped)) as typeof fetch), 1);
-        assert.equal(await freeDevices('https://farm.test', 't', 'android', (async () => json(full)) as typeof fetch), 0);
-        assert.equal(await freeDevices('https://farm.test', 't', 'ios', (async () => json(capped)) as typeof fetch), 1);
+    it("caps the platform's free devices by the farm-wide slots, warm devices counting as free", async () => {
+        const capacity = { ios: { limit: 10, used: 10, warm: 1 }, android: { limit: 5, used: 3, warm: 0 } };
+        const answer = (global: object) => (async () => json({ capacity: { ...capacity, global } })) as typeof fetch;
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', answer({ maxRunning: 13, running: 12, reserved: 1, warm: 1 })), 1);
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', answer({ maxRunning: 13, running: 13, reserved: 0, warm: 0 })), 0);
+        assert.equal(await freeDevices('https://farm.test', 't', 'ios', answer({ maxRunning: 13, running: 11, reserved: 0, warm: 1 })), 1);
+    });
+
+    it('never counts shut-down devices against the farm-wide slots', async () => {
+        const status = { capacity: { ios: { limit: 10, used: 10, warm: 0 }, android: { limit: 5, used: 3, warm: 0 }, global: { maxRunning: 13, running: 10, reserved: 0, warm: 0 } } };
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', (async () => json(status)) as typeof fetch), 2);
     });
 
     it('is undefined, never an error, when the farm does not say', async () => {

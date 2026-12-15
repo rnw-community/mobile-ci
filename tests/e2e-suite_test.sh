@@ -295,7 +295,7 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
 fi
 
 case_start "the farm-wide device cap bounds the workers below the platform's free devices"
-FARM='{"capacity":{"ios":{"limit":10,"used":9,"warm":1},"android":{"limit":5,"used":2},"global":{"maxRunning":12}}}' capacity android 4 '[]'
+FARM='{"capacity":{"ios":{"limit":10,"used":9,"warm":1},"android":{"limit":5,"used":2},"global":{"maxRunning":12,"running":9,"reserved":2,"warm":1}}}' capacity android 4 '[]'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     && assert_contains "$(cat "$dir/log")" '::notice::The farm has 2 free android devices; running 2 workers instead of 4.' 'notice' \
     && assert_equals 2 "$(cat "$dir/work/workers")" 'E2E_WORKERS'; then

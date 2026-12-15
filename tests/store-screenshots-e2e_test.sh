@@ -217,7 +217,7 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
 fi
 
 case_start 'the farm-wide device cap bounds the Android capture below its free Android slots'
-capture_android app-release.apk '{"capacity":{"ios":{"limit":3,"used":3,"warm":1},"android":{"limit":4,"used":0},"global":{"maxRunning":3}}}'
+capture_android app-release.apk '{"capacity":{"ios":{"limit":3,"used":3,"warm":1},"android":{"limit":4,"used":0},"global":{"maxRunning":3,"running":2,"reserved":1,"warm":1}}}'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     && assert_equals 'android 1' "$(cat "$dir/work/seen")" 'platform and workers'; then
     pass_case
