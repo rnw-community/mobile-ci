@@ -1062,7 +1062,7 @@ jobs:
                   } >> "$GITHUB_OUTPUT"
 
             - name: Validate the e2e call
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v4.19.0 # v4.19.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@a265b4dad4b47f15c943e5b090b13e525b33b915 # fix/e2e-simlock-global-capacity fleet-validation pin
               with:
                   mode: validate
                   platform: android
@@ -1798,7 +1798,7 @@ jobs:
             - name: Run the e2e suite
               id: run
               continue-on-error: ${{ inputs.test-framework == 'both' && !inputs.e2e-required }}
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v4.19.0 # v4.19.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@a265b4dad4b47f15c943e5b090b13e525b33b915 # fix/e2e-simlock-global-capacity fleet-validation pin
               with:
                   mode: run
                   platform: android
@@ -1822,7 +1822,7 @@ jobs:
                   simlock-token: ${{ secrets.simlock-token }}
             - name: Release the devices the suite left leased
               if: ${{ always() && steps.run.outcome != 'skipped' }}
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v4.19.0 # v4.19.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@a265b4dad4b47f15c943e5b090b13e525b33b915 # fix/e2e-simlock-global-capacity fleet-validation pin
               with:
                   mode: release
                   platform: android
