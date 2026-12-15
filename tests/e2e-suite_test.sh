@@ -400,6 +400,14 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     pass_case
 fi
 
+case_start "an idle farm with fewer farm-wide slots than the platform's limit runs on them at once"
+BUSY_FULL_WAIT="$FULL_WAIT" busy 10 10 '{"capacity":{"ios":{"limit":12,"used":0},"global":{"maxRunning":8,"running":0,"reserved":0,"warm":0}}}'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 0 "$(capacity_polls)" 'polls' \
+    && assert_equals 8 "$(cat "$dir/work/workers")" 'workers'; then
+    pass_case
+fi
+
 case_start 'a farm that never frees every device runs fewer workers once the full-capacity wait ends'
 BUSY_FULL_WAIT="$FULL_WAIT" busy 2 10 '{"capacity":{"ios":{"limit":2,"used":1}}}'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \

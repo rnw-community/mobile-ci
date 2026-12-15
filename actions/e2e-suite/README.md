@@ -19,8 +19,8 @@ action does the rest in three modes.
   - It lowers `workers` to the farm's free devices of the platform (`GET
     /v1/status`, `capacity.<platform>`, capped by the farm-wide
     `capacity.global` slots when the farm reports them), split across `targets`. Fewer free
-    devices than half of what an idle farm would give the run (its `limit`
-    split across `targets`, up to `workers`) would not finish within the job
+    devices than half of what an idle farm would give the run (its `limit`,
+    capped the same way, split across `targets`, up to `workers`) would not finish within the job
     limit, so the run polls every 30 seconds for up to `capacity-wait-minutes`
     and then fails with an `Infrastructure failure:` error without starting the
     suite. A status the farm stops answering during that wait counts as busy. A

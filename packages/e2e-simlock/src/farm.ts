@@ -51,7 +51,7 @@ const count = (value: unknown): number => (typeof value === 'number' ? value : 0
 /**
  * The platform's free devices on the farm (`GET /v1/status`: limit minus devices leased, warm
  * ones counting as free), capped by the farm-wide slots the farm admits a lease by (`global`:
-`maxRunning` minus running and reserved devices, warm ones counting as free), or
+ * `maxRunning` minus running and reserved devices, warm ones counting as free), or
  * undefined when the farm does not say. Never throws: an unknown count lets the slot ask for a
  * lease and get the farm's own answer.
  */
