@@ -117,7 +117,7 @@ over `affected: false`.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/turbo-affected@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/turbo-affected@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   id: affected
   with:
       checkout: true

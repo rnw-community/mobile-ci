@@ -103,7 +103,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
         with:
             targets: >-
                 [{"name":"app","appDir":"packages/app","workspace":"App.xcworkspace","scheme":"App","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]
@@ -120,7 +120,7 @@ Composing the action yourself:
 ```yaml
 - name: Restore install cache
   id: install-cache
-  uses: rnw-community/mobile-ci/actions/install-cache@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+  uses: rnw-community/mobile-ci/actions/install-cache@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       paths: |
           node_modules/.pnpm/llama.rn@*/node_modules/llama.rn/android/src/main/jniLibs

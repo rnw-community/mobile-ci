@@ -62,7 +62,7 @@ the object (types, precedence, defaults) is the calling workflow's job.
 
 - name: load-consumer-config
   id: load-config
-  uses: rnw-community/mobile-ci/actions/load-consumer-config@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+  uses: rnw-community/mobile-ci/actions/load-consumer-config@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       config-path: .github/store-screenshots.config.json
       allowed-keys: '["capture-mode","screenshots-dir","settle-seconds"]'

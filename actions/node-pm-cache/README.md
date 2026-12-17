@@ -71,7 +71,7 @@ Call it before installing; the calling workflow saves after installing (see
 - uses: actions/setup-node@... # no `cache:`
 - name: Restore package manager cache
   id: pm-cache
-  uses: rnw-community/mobile-ci/actions/node-pm-cache@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+  uses: rnw-community/mobile-ci/actions/node-pm-cache@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       package-manager: pnpm
 - run: pnpm install --frozen-lockfile

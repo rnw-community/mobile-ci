@@ -106,7 +106,7 @@ enough history to reach the base) in the job that calls this action.
       fetch-depth: 0
 
 - id: affected
-  uses: rnw-community/mobile-ci/actions/xcodebuild-affected-tests@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+  uses: rnw-community/mobile-ci/actions/xcodebuild-affected-tests@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       map-file: ci/affected-tests.json
       full-suite-paths: |
@@ -114,7 +114,7 @@ enough history to reach the base) in the job that calls this action.
           .github/workflows/**
           PonyUITests/Support/**
 
-- uses: rnw-community/mobile-ci/actions/xcodebuild-test@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/xcodebuild-test@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       project: Pony.xcodeproj
       scheme: Pony
