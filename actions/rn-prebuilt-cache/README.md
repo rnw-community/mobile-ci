@@ -28,7 +28,7 @@ tarballs there. The `ios-maestro`,
 ```yaml
 - name: Restore the React Native prebuilt cache
   id: rn-prebuilts
-  uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v4.19.0 # v4.19.0
+  uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       app-dir: apps/mobile
 # ... pod install / build-ios-app ...

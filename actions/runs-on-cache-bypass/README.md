@@ -19,7 +19,7 @@ on a mixed fleet. Place it before the first step that touches artifacts.
 | `applied` | `true` when `runs-on/action` ran in this job. |
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       enabled: ${{ inputs.runs-on-cache-bypass }}
 ```

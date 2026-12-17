@@ -288,7 +288,7 @@ action neither deduplicates nor claims a precedence.
 ### Example: seeding a per-flow database fixture
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/run-maestro-android-redroid@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/run-maestro-android-redroid@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       container-name: redroid-e2e-${{ strategy.job-index }}
       apk-path: ./build/app-release.apk
@@ -315,7 +315,7 @@ and run exactly as they did before, with no extra `-e` argument.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/run-maestro-android-redroid@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/run-maestro-android-redroid@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       container-name: redroid-e2e-${{ strategy.job-index }}
       apk-path: .ci-artifacts/android-e2e-app-bare/app-release.apk

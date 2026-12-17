@@ -135,13 +135,13 @@ than an empty one under the workspace.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   id: xcode
   with:
       version: '26.4.1'
       build: '17E202'
 
-- uses: rnw-community/mobile-ci/actions/xcode-cache@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/xcode-cache@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   id: cache
   with:
       mode: restore
@@ -154,7 +154,7 @@ than an empty one under the workspace.
       # shellcheck disable=SC2086
       xcodebuild -project MyApp.xcodeproj -scheme MyApp $XCODEBUILD_ARGS build
 
-- uses: rnw-community/mobile-ci/actions/xcode-cache@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/xcode-cache@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   if: always() && steps.cache.outputs.cache-hit != 'true'
   with:
       mode: save

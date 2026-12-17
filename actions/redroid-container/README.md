@@ -76,7 +76,7 @@ each is also exported to the job environment under the name in parentheses.
 ```yaml
 - name: Start Redroid
   id: redroid
-  uses: rnw-community/mobile-ci/actions/redroid-container@v4.19.0 # v4.19.0
+  uses: rnw-community/mobile-ci/actions/redroid-container@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       mode: start
       container-name: redroid-screenshots-${{ strategy.job-index }}
@@ -89,7 +89,7 @@ each is also exported to the job environment under the name in parentheses.
 
 - name: Teardown Redroid
   if: always()
-  uses: rnw-community/mobile-ci/actions/redroid-container@v4.19.0 # v4.19.0
+  uses: rnw-community/mobile-ci/actions/redroid-container@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       mode: teardown
       container-name: redroid-screenshots-${{ strategy.job-index }}

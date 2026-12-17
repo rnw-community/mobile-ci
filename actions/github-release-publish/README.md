@@ -81,7 +81,7 @@ The calling job needs `contents: write`.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/github-release-publish@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/github-release-publish@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   id: publish
   with:
       source-dir: packages/app/dist

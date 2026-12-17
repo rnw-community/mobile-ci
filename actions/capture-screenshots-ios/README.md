@@ -338,7 +338,7 @@ against the profile and, by default, repairs drift in-job.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/capture-screenshots-ios@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/capture-screenshots-ios@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       app-path: .ci-artifacts/store-screenshots-app/Base.app
       app-id: com.example.app

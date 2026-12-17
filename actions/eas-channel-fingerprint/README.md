@@ -61,14 +61,14 @@ the latest update and build runtimes, and the verdict.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/eas-channel-fingerprint@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/eas-channel-fingerprint@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   id: fingerprint
   with:
       app-dir: apps/mobile
       eas-profile: production
       expo-token: ${{ secrets.EXPO_TOKEN }}
 - if: steps.fingerprint.outputs.decision == 'ota'
-  uses: rnw-community/mobile-ci/actions/eas-update@v4.19.0 # v4.19.0
+  uses: rnw-community/mobile-ci/actions/eas-update@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       app-dir: apps/mobile
       channel: production

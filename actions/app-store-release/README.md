@@ -87,7 +87,7 @@ The API key needs the App Manager role (or Admin).
       printf '%s' "$ASC_API_KEY" > "$RUNNER_TEMP/asc-api-key.p8"
       chmod 600 "$RUNNER_TEMP/asc-api-key.p8"
 
-- uses: rnw-community/mobile-ci/actions/app-store-release@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/app-store-release@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       app-id: '6449440933'
       version: 2.35.0

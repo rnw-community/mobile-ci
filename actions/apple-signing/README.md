@@ -94,7 +94,7 @@ and fails closed when it is missing or decodes to an empty file.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/apple-signing@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/apple-signing@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   id: signing
   with:
       certificate-base64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
@@ -106,7 +106,7 @@ and fails closed when it is missing or decodes to an empty file.
 
 # ... archive and upload ...
 
-- uses: rnw-community/mobile-ci/actions/apple-signing@v4.19.0 # v4.19.0
+- uses: rnw-community/mobile-ci/actions/apple-signing@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   if: always()
   with:
       mode: remove

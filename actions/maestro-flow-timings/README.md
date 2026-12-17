@@ -47,7 +47,7 @@ shard left a record, rather than publishing timings nothing measured.
 
 ```yaml
 - id: timings
-  uses: rnw-community/mobile-ci/actions/maestro-flow-timings@v4.19.0 # v4.19.0
+  uses: rnw-community/mobile-ci/actions/maestro-flow-timings@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       mode: fetch
       artifact-name: maestro-flow-timings-ios
