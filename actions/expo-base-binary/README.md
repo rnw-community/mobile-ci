@@ -79,7 +79,7 @@ failure) fails the job: an unreadable store is not an absent base.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/expo-base-binary@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/expo-base-binary@v4.19.0 # v4.19.0
   id: base
   with:
       mode: fetch

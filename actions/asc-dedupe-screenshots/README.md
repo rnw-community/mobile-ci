@@ -109,7 +109,7 @@ between a release and the next version being created); pass
       chmod 600 "$key_path"
       echo "KEY_PATH=$key_path" >> "$GITHUB_ENV"
 
-- uses: rnw-community/mobile-ci/actions/asc-dedupe-screenshots@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/asc-dedupe-screenshots@v4.19.0 # v4.19.0
   id: dedupe
   with:
       app-id: com.example.app

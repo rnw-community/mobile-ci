@@ -43,13 +43,13 @@ never rewrites the same key.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v4.19.0 # v4.19.0
   id: xcode
   with:
       version: '26.4.1'
       build: '17E202'
 
-- uses: rnw-community/mobile-ci/actions/swift-test@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/swift-test@v4.19.0 # v4.19.0
   with:
       toolchain: ${{ steps.xcode.outputs.toolchain-key }}
       package-path: .
