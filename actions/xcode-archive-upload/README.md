@@ -48,7 +48,7 @@ first fleet validation or a release-candidate check wants.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/apple-signing@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/apple-signing@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   id: signing
   with:
       certificate-base64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
@@ -58,7 +58,7 @@ first fleet validation or a release-candidate check wants.
       asc-key-id: ${{ secrets.ASC_KEY_ID }}
       expected-application-identifier: 3R8589YV24.com.example.app
 
-- uses: rnw-community/mobile-ci/actions/xcode-archive-upload@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/xcode-archive-upload@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       project: MyApp.xcodeproj
       scheme: MyApp

@@ -62,7 +62,7 @@ fail the step. Talks to the REST API with `curl` and `jq` and does not need
   run: |
       mkdir -p "$SECTIONS_DIR"
       printf '### Storybook\n\n[Open](https://example.com/pr)\n' > "$SECTIONS_DIR/web-storybook.md"
-- uses: rnw-community/mobile-ci/actions/pr-preview-comment@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/pr-preview-comment@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       pr-number: ${{ github.event.pull_request.number }}
       sections-dir: ${{ runner.temp }}/preview-sections

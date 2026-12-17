@@ -61,7 +61,7 @@ Play App Signing" permission (or "Release apps to testing tracks" when
       printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/google-service-account.json"
       chmod 600 "$RUNNER_TEMP/google-service-account.json"
 
-- uses: rnw-community/mobile-ci/actions/play-store-release@dfe3fb14aab07c6e89be5a19a4b00631313e8149 # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
+- uses: rnw-community/mobile-ci/actions/play-store-release@18e871a79184201d001027dc14a89fdc822b8ecd # fix/e2e-simlock-relay-worker-reconnect fleet-validation pin
   with:
       package-name: com.example.app
       rollout: '0.2'
