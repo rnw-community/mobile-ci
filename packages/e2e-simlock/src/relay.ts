@@ -14,7 +14,8 @@ import type { AddressInfo } from 'node:net';
  * session on a worker respawn), so the relay answers that too; the provider releases the lease
  * at the end of the run. A lease allocate gains the target's `deviceMode`, and an iOS screenshot the
  * runner capture backend, when the target asks for them (`rewritten`). A read the tunnel cuts off is asked
- * again (`idempotentCommand`). Every other request, uploads included, passes through untouched.
+ * again (`idempotentCommand`), and so is a read sent while the worker holding the device is off the
+ * gateway (`workerOffGateway`). Every other request, uploads included, passes through untouched.
  */
 export interface BootRelay {
     readonly baseUrl: string;
@@ -152,6 +153,23 @@ function cutOff(status: number, body: Buffer): boolean {
     }
 }
 
+/**
+ * The gateway's answer while the worker holding the lease is off it (`WORKER_UNREACHABLE`, a 503, in the JSON-RPC or
+ * the flat shape): it keeps the lease, and the worker reconnects within seconds. The gateway gives the same answer when
+ * the link drops after the worker took the call, so only a read is asked again.
+ */
+export function workerOffGateway(status: number, body: Buffer): boolean {
+    if (status !== 503) {
+        return false;
+    }
+    try {
+        const reply = JSON.parse(body.toString('utf8')) as { reason?: unknown; error?: { data?: { details?: { reason?: unknown } } } };
+        return (reply.error?.data?.details?.reason ?? reply.reason) === 'WORKER_UNREACHABLE';
+    } catch {
+        return false;
+    }
+}
+
 /** The daemon refuses a request id still in flight, and a request the tunnel cut off may still be running on the farm. */
 function withAttempt(rpc: Rpc, attempt: number): Rpc {
     const meta = rpc.params?.meta as { requestId?: unknown } | undefined;
@@ -236,11 +254,14 @@ export async function startBootRelay(upstreamBaseUrl: string, rewrites: RelayRew
                 if (cutOff(reply.status, reply.body!)) {
                     throw new Error(`${name} answered ${reply.status}: ${reply.body!.toString('utf8').slice(0, 200)}`);
                 }
+                if (attempt < 3 && workerOffGateway(reply.status, reply.body!)) {
+                    throw new Error(`${name}: the worker holding the device is off the gateway`);
+                }
                 return reply;
             };
             const reply = idempotentCommand(rpc)
                 ? await acrossTunnel(answered, cause => {
-                      console.error(`[relay] the tunnel cut off ${name}: ${String(cause)}`);
+                      console.error(`[relay] asking again for ${name}: ${String(cause)}`);
                       return true;
                   })
                 : await forward(incoming, path, body);

@@ -195,6 +195,42 @@ describe('a tunnel that cuts commands off', () => {
         }
     });
 
+    const workerOffGateway = (shape: 'rpc' | 'flat'): Reply => {
+        const message = 'agent-device is not available on this simlock: the worker holding this device is not connected to the gateway; try again';
+        const body =
+            shape === 'rpc'
+                ? { jsonrpc: '2.0', id: 1, error: { code: -32000, message, data: { code: 'COMMAND_FAILED', details: { reason: 'WORKER_UNREACHABLE' }, message, retriable: true } } }
+                : { code: 'COMMAND_FAILED', error: message, ok: false, reason: 'WORKER_UNREACHABLE', retriable: true };
+        return (_request, response) => {
+            response.writeHead(503, { 'content-type': 'application/json' });
+            response.end(JSON.stringify(body));
+        };
+    };
+
+    it('asks again for a read while the worker holding the device reconnects to the gateway', async () => {
+        for (const name of ['snapshot', 'screenshot']) {
+            for (const shape of ['rpc', 'flat'] as const) {
+                const reply = await command(name, [workerOffGateway(shape), ok]);
+                assert.deepEqual([name, shape, reply.status, reply.requests], [name, shape, 200, 2]);
+            }
+        }
+    });
+
+    it("passes on the gateway's own answer once the worker stays off it for three attempts", async () => {
+        const reply = await command('snapshot', [workerOffGateway('rpc')]);
+        assert.equal(reply.requests, 3);
+        assert.equal(reply.status, 503);
+        assert.equal(JSON.parse(reply.body).error.data.details.reason, 'WORKER_UNREACHABLE');
+    });
+
+    it('never sends a tap, a fill or an open twice, even while the worker is off the gateway: the drop may have come after the worker ran it', async () => {
+        for (const name of ['press', 'fill', 'click', 'swipe', 'open']) {
+            const reply = await command(name, [workerOffGateway('rpc'), ok]);
+            assert.deepEqual([name, reply.status, reply.requests], [name, 503, 1]);
+        }
+    });
+
+
     it("passes on what the farm itself answered: a JSON error, or an HTTP refusal", async () => {
         const failed = '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"no such ref"}}';
         assert.deepEqual(await command('snapshot', [answer(500, failed), ok]), { status: 500, body: failed, requests: 1 });
