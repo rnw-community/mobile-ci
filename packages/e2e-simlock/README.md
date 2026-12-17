@@ -151,8 +151,11 @@ whose positionals can only name a read) is asked again, at most three times and
 2 s × attempt apart, each under its own request id, and logged to stderr. A cut-off
 is a dropped connection, or an answer that isn't JSON on a 200 or a 5xx: what
 agent-device reports as `Invalid daemon response`. Three cut-offs fail the command,
-so a farm that is really down still fails. A command that changes state is never
-sent twice, and a `find` it can't prove reads (`find` clicks by default) counts as one. The lease allocate goes through
+so a farm that is really down still fails. A read or an `open` the gateway answers
+with `WORKER_UNREACHABLE` (a 503: the worker holding the device dropped off the
+gateway, and reconnects within seconds) is asked again the same way; after the third
+such answer the gateway's own reply goes back to the test. A command that changes state is never
+sent twice, not even then (the link may have dropped after the worker ran it), and a `find` it can't prove reads (`find` clicks by default) counts as one. The lease allocate goes through
 it too, and gains the target's `deviceMode` on the wire as `params.deviceMode`:
 agent-device 0.21.36 and older drop the field from `leases.allocate`, and the
 relay rewrite goes away once it passes it (callstack/agent-device#4183). The
