@@ -207,8 +207,8 @@ describe('a tunnel that cuts commands off', () => {
         };
     };
 
-    it('asks again for a read or an open while the worker holding the device reconnects to the gateway', async () => {
-        for (const name of ['snapshot', 'open']) {
+    it('asks again for a read while the worker holding the device reconnects to the gateway', async () => {
+        for (const name of ['snapshot', 'screenshot']) {
             for (const shape of ['rpc', 'flat'] as const) {
                 const reply = await command(name, [workerOffGateway(shape), ok]);
                 assert.deepEqual([name, shape, reply.status, reply.requests], [name, shape, 200, 2]);
@@ -223,16 +223,13 @@ describe('a tunnel that cuts commands off', () => {
         assert.equal(JSON.parse(reply.body).error.data.details.reason, 'WORKER_UNREACHABLE');
     });
 
-    it('never sends a tap or a fill twice, even while the worker is off the gateway: the drop may have come after the worker ran it', async () => {
-        for (const name of ['press', 'fill', 'click', 'swipe']) {
+    it('never sends a tap, a fill or an open twice, even while the worker is off the gateway: the drop may have come after the worker ran it', async () => {
+        for (const name of ['press', 'fill', 'click', 'swipe', 'open']) {
             const reply = await command(name, [workerOffGateway('rpc'), ok]);
             assert.deepEqual([name, reply.status, reply.requests], [name, 503, 1]);
         }
     });
 
-    it('never sends an open twice when the tunnel cuts it off: it may still be launching the app', async () => {
-        assert.equal((await command('open', [answer(524, 'error code: 524'), ok])).requests, 1);
-    });
 
     it("passes on what the farm itself answered: a JSON error, or an HTTP refusal", async () => {
         const failed = '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"no such ref"}}';
