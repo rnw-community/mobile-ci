@@ -161,6 +161,9 @@ called workflow's jobs request — see the table in
   and reserved devices, warm ones counting as free). A farm whose platform limits add up
   to more than its global cap no longer looks free to one platform while it is full, so a
   slot waits instead of sending a lease the tunnel cuts as `Invalid daemon response`.
+  The relay also asks again for a read the gateway answers with `WORKER_UNREACHABLE`
+  (the worker holding the device reconnecting), so a one-second worker drop no longer
+  fails a test; taps, fills and opens are still sent once.
 - **v4.19.0** — `app-store-release` resubmits a rejected version through a fresh
   review submission and gains an opt-in `replace-in-review` (`ios-replace-in-review`
   on `store-release.yml`) that swaps a newer build into a version waiting for or
