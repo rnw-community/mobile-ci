@@ -572,21 +572,21 @@ Environment with required reviewers or a branch policy.
 
 Every reusable workflow above resolves the JS package manager once per job that
 installs JS dependencies, after checkout and before `actions/setup-node`. The
-result drives pnpm provisioning everywhere, and the
+result drives pnpm and bun provisioning everywhere, and the
 [`node-pm-cache`](actions/node-pm-cache/README.md) dependency cache in every
 such job. That cache is restored on every event but saved only off pull
 requests, so the default-branch warm-up (`seed-native-cache`) and release runs
 are what seed the macOS store that pull-request iOS builds restore. It is saved as a
 bounded non-fatal step, so a stalled upload can never cancel a finished job. Resolution order:
 
-1. the `package-manager` input, when set to `yarn`, `pnpm` or `npm`;
+1. the `package-manager` input, when set to `yarn`, `pnpm`, `npm` or `bun`;
 2. `package.json` at the repository root —
    `devEngines.packageManager.name` first, then `packageManager`, matching
    pnpm's own precedence. Reading it needs `jq` on the runner; without `jq`
    the step emits a `::warning::` and falls through to step 3;
-3. exactly one root lockfile — `yarn.lock`, `pnpm-lock.yaml`, or
+3. exactly one root lockfile — `yarn.lock`, `pnpm-lock.yaml`,
    `package-lock.json` / `npm-shrinkwrap.json` (both mean npm, so having both
-   is not ambiguous).
+   is not ambiguous), or `bun.lock` / `bun.lockb` (both mean bun).
 
 Files a dependency's install script downloads outside the store (a postinstall
 fetching native binaries into its own package directory) are not in that cache.
@@ -628,6 +628,14 @@ and the `enable-corepack` step is skipped so pnpm is never provisioned twice.
 and **must** have `jq` on the runner — the resolve step verifies both up front
 and fails with an actionable message rather than letting
 `pnpm/action-setup` abort later with `No pnpm version is specified`.
+
+When the resolved manager is `bun`, bun is installed by `oven-sh/setup-bun`
+with `bun-version-file: package.json`, so it runs the version
+`packageManager: "bun@…"` declares (the latest bun when none is declared), and
+the `enable-corepack` step is skipped. Node is still set up next to it, because
+React Native and Expo tooling run on Node. Set `install-command` to
+`bun install --frozen-lockfile`; `node-pm-cache` caches `bun pm cache`, keyed
+on `bun.lock` (or the binary `bun.lockb`).
 
 ### Android driver: Redroid vs AVD
 

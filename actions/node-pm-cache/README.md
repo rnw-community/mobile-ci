@@ -2,7 +2,7 @@
 
 Caches the package manager's download store (`pnpm store path`,
 `yarn cache dir` / `yarn config get cacheFolder` on Yarn 2+,
-`npm config get cache`) in place of `actions/setup-node`'s `cache:` option.
+`npm config get cache`, `bun pm cache`) in place of `actions/setup-node`'s `cache:` option.
 
 Why not `setup-node`'s cache: its save runs in a post step on every event. A
 post step cannot carry a `timeout-minutes`, so a stalled upload turned a
@@ -20,8 +20,8 @@ can restore it. This action instead:
 
 Key: `node-pm-v1-<os>-<arch>-<pm>-<sha256 of the lockfile>`; restore falls back
 to the `node-pm-v1-<os>-<arch>-<pm>-` prefix. The lockfile must exist (fail
-closed). The package manager must already be on `PATH` (run `pnpm/action-setup`
-and `corepack enable` first).
+closed; bun keys on `bun.lock`, else the binary `bun.lockb`). The package manager must already be on `PATH`
+(run `pnpm/action-setup`, `oven-sh/setup-bun` or `corepack enable` first).
 
 ### One pnpm store for every Linux architecture
 
@@ -54,7 +54,7 @@ Call it before installing; the calling workflow saves after installing (see
 
 | Name                   | Required | Default | Description                                                                |
 | ---------------------- | -------- | ------- | -------------------------------------------------------------------------- |
-| `package-manager`      | yes      |         | `npm`, `yarn` or `pnpm`.                                                   |
+| `package-manager`      | yes      |         | `npm`, `yarn`, `pnpm` or `bun`.                                            |
 | `working-directory`    | no       | `.`     | Directory holding the lockfile.                                            |
 
 ## Outputs
