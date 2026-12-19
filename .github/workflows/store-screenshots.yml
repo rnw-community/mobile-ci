@@ -1787,7 +1787,7 @@ jobs:
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -1865,6 +1865,10 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
@@ -1874,6 +1878,7 @@ jobs:
               if: steps.package-manager.outputs.pm == 'bun'
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
                   bun-version-file: package.json
 
             - name: Setup Node
@@ -2182,7 +2187,7 @@ jobs:
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -2260,6 +2265,10 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
@@ -2269,6 +2278,7 @@ jobs:
               if: steps.package-manager.outputs.pm == 'bun'
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
                   bun-version-file: package.json
 
             - name: Setup Node
@@ -3249,7 +3259,7 @@ jobs:
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -3327,6 +3337,10 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
@@ -3336,6 +3350,7 @@ jobs:
               if: steps.package-manager.outputs.pm == 'bun'
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
                   bun-version-file: package.json
 
             - name: Setup Node
