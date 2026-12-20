@@ -23,7 +23,7 @@ scoped to exactly the jobs that need them, and only for the platforms you
 enable.
 
 **Released.** Exact `vX.Y.Z` tags are published, plus a floating major tag
-per major (`v4` is current, at `v4.19.1`; `v3` stays frozen at `v3.3.2`,
+per major (`v4` is current, at `v4.20.0`; `v3` stays frozen at `v3.3.2`,
 `v2` at `v2.3.0` and `v1` at `v1.23.1`) that
 moves with the latest release of that major — pin to an exact tag or a full
 commit SHA for reproducibility, or `@v4` to float. See
@@ -73,7 +73,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@v4.19.1 # v4.19.1
+        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@v4.20.0 # v4.20.0
 ```
 
 A read-only token does **not** mean nothing works. A base that is already
@@ -109,7 +109,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@v4.19.1 # v4.19.1
+        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@v4.20.0 # v4.20.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -155,6 +155,12 @@ called workflow's jobs request — see the table in
 
 ## What changed in v4.x
 
+- **v4.20.0** — bun as a package manager: every reusable workflow that installs JS
+  dependencies resolves `bun` from the `package-manager` input, the root `package.json`
+  (`devEngines.packageManager` or `packageManager`) or a lone `bun.lock` / `bun.lockb`,
+  installs the declared version with `oven-sh/setup-bun` next to Node, and caches
+  `bun pm cache` in `node-pm-cache` keyed on that lockfile. Set `install-command` to
+  `bun install --frozen-lockfile`. Yarn, pnpm and npm consumers need no change.
 - **v4.19.1** — e2e capacity counts the farm-wide slots: `@mobile-ci/e2e-simlock`'s
   lease queue, the `e2e-suite` capacity gate and the `store-screenshots.yml` e2e captures
   cap a platform's free devices by simlock's `capacity.global` (`maxRunning` minus running
@@ -572,21 +578,21 @@ Environment with required reviewers or a branch policy.
 
 Every reusable workflow above resolves the JS package manager once per job that
 installs JS dependencies, after checkout and before `actions/setup-node`. The
-result drives pnpm provisioning everywhere, and the
+result drives pnpm and bun provisioning everywhere, and the
 [`node-pm-cache`](actions/node-pm-cache/README.md) dependency cache in every
 such job. That cache is restored on every event but saved only off pull
 requests, so the default-branch warm-up (`seed-native-cache`) and release runs
 are what seed the macOS store that pull-request iOS builds restore. It is saved as a
 bounded non-fatal step, so a stalled upload can never cancel a finished job. Resolution order:
 
-1. the `package-manager` input, when set to `yarn`, `pnpm` or `npm`;
+1. the `package-manager` input, when set to `yarn`, `pnpm`, `npm` or `bun`;
 2. `package.json` at the repository root —
    `devEngines.packageManager.name` first, then `packageManager`, matching
    pnpm's own precedence. Reading it needs `jq` on the runner; without `jq`
    the step emits a `::warning::` and falls through to step 3;
-3. exactly one root lockfile — `yarn.lock`, `pnpm-lock.yaml`, or
+3. exactly one root lockfile — `yarn.lock`, `pnpm-lock.yaml`,
    `package-lock.json` / `npm-shrinkwrap.json` (both mean npm, so having both
-   is not ambiguous).
+   is not ambiguous), or `bun.lock` / `bun.lockb` (both mean bun).
 
 Files a dependency's install script downloads outside the store (a postinstall
 fetching native binaries into its own package directory) are not in that cache.
@@ -612,7 +618,7 @@ hardcoded before.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@v4.19.1 # v4.19.1
+        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@v4.20.0 # v4.20.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -628,6 +634,15 @@ and the `enable-corepack` step is skipped so pnpm is never provisioned twice.
 and **must** have `jq` on the runner — the resolve step verifies both up front
 and fails with an actionable message rather than letting
 `pnpm/action-setup` abort later with `No pnpm version is specified`.
+
+When the resolved manager is `bun`, bun is installed by `oven-sh/setup-bun`
+at the version the repository-root `package.json` declares
+(`devEngines.packageManager: { name: bun, version: … }`, else
+`packageManager: "bun@…"`; the latest bun when neither is set), and the
+`enable-corepack` step is skipped. Node is still set up next to it, because
+React Native and Expo tooling run on Node. Set `install-command` to
+`bun install --frozen-lockfile`; `node-pm-cache` caches `bun pm cache`, keyed
+on `bun.lock` (or the binary `bun.lockb`).
 
 ### Android driver: Redroid vs AVD
 
@@ -685,7 +700,7 @@ jobs:
     cleanup:
         permissions:
             actions: write
-        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v4.19.1 # v4.19.1
+        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v4.20.0 # v4.20.0
 ```
 
 ## Scope
@@ -731,7 +746,7 @@ job reads.
 
 **Versioning note:** examples in this README, the per-action/per-workflow docs
 and [docs/examples/](docs/examples/README.md) pin the exact release they were
-checked against (`@v4.19.1 # v4.19.1`). A major tag such as `@v4` floats to the
+checked against (`@v4.20.0 # v4.20.0`). A major tag such as `@v4` floats to the
 latest release of that major and `@main` can change without a deprecation
 window — pin to an exact `vX.Y.Z` tag or a full commit SHA when you need
 reproducibility.

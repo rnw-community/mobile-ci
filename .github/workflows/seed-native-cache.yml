@@ -134,20 +134,20 @@ on:
                 default: true
             package-manager:
                 description: >-
-                    JS package manager driving pnpm provisioning and, in the jobs
+                    JS package manager driving pnpm and bun provisioning and, in the jobs
                     that configure one, actions/setup-node's dependency cache.
                     Leave empty to auto-detect at the repository root, in order: an
                     explicit value here, then package.json's
                     devEngines.packageManager / packageManager field (needs jq on
                     the runner), then exactly one root lockfile (yarn.lock,
-                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json). No
+                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json, bun.lock / bun.lockb). No
                     match, an ambiguous
                     match, or an unsupported value fails the job. install-command
                     must match the resolved manager (e.g. pnpm install
                     --frozen-lockfile). Resolving to pnpm additionally requires a
                     pnpm version declared in package.json (packageManager or
                     devEngines.packageManager) because pnpm/action-setup reads it
-                    from there; the corepack step is then skipped.
+                    from there; the corepack step is then skipped. Resolving to bun sets up the bun version package.json declares, and also skips corepack.
                 type: string
                 required: false
                 default: ''
@@ -294,7 +294,7 @@ jobs:
             targets: ${{ steps.caches.outputs.targets }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Mark the targets whose iOS compile caches are missing
@@ -383,7 +383,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v4.19.1 # v4.19.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v4.20.0 # v4.20.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -424,7 +424,7 @@ jobs:
             key-segment: ${{ steps.android-abis.outputs.key-segment }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Resolve the Android ABIs
@@ -525,7 +525,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v4.19.1 # v4.19.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v4.20.0 # v4.20.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -581,7 +581,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -622,7 +622,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.0 # v4.20.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -638,15 +638,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -669,9 +669,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -687,8 +687,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -704,6 +710,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -717,10 +724,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -728,19 +746,19 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.0 # v4.20.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.0 # v4.20.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -771,7 +789,7 @@ jobs:
 
             - name: setup-xcode-pinned
               id: xcode
-              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v4.20.0 # v4.20.0
               with:
                   version: ${{ inputs.xcode-version }}
                   build: ${{ inputs.xcode-build }}
@@ -785,7 +803,7 @@ jobs:
 
             - name: Restore the React Native prebuilt cache
               id: rn-prebuilts
-              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v4.20.0 # v4.20.0
               with:
                   app-dir: ${{ matrix.appDir }}
 
@@ -813,7 +831,7 @@ jobs:
             - name: native-app-cache (restore)
               id: native-app-cache
               if: '!inputs.force-base && !matrix.forceNative'
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.0 # v4.20.0
               with:
                   mode: restore
                   path: .ci-cache/ios-native-app/${{ matrix.name }}
@@ -829,27 +847,27 @@ jobs:
 
             - name: setup-ccache-ios (restore)
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v4.20.0 # v4.20.0
               with:
                   mode: restore
                   ccache-dir: ${{ env.CCACHE_DIR }}
                   derived-data-dir: ${{ env.IOS_DERIVED_DATA }}
                   max-size: ${{ inputs.ccache-max-size }}
-                  key: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
+                  key: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
                   restore-keys: |
                       ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
                       ccache-ios-${{ matrix.name }}-${{ runner.os }}-
 
             - name: build-ios-app
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/build-ios-app@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/build-ios-app@v4.20.0 # v4.20.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   workspace: ${{ matrix.workspace }}
                   scheme: ${{ matrix.scheme }}
                   derived-data-dir: ${{ env.IOS_DERIVED_DATA }}
                   output-dir: .ci-cache/ios-native-app/${{ matrix.name }}
-                  pods-cache-key: pods-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
+                  pods-cache-key: pods-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
                   pods-cache-restore-keys: |
                       pods-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
                       pods-${{ matrix.name }}-${{ runner.os }}-
@@ -870,15 +888,15 @@ jobs:
 
             - name: setup-ccache-ios (save)
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v4.20.0 # v4.20.0
               with:
                   mode: save
                   ccache-dir: ${{ env.CCACHE_DIR }}
-                  key: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
+                  key: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
 
             - name: native-app-cache (save)
               if: steps.native-app-cache.outputs.cache-hit != 'true' && !inputs.force-base
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.0 # v4.20.0
               with:
                   mode: save
                   path: .ci-cache/ios-native-app/${{ matrix.name }}
@@ -900,7 +918,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: inputs.publish-base && github.ref_name == github.event.repository.default_branch
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v4.20.0 # v4.20.0
               with:
                   mode: publish
                   platform: ios
@@ -940,7 +958,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -981,7 +999,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.0 # v4.20.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -997,15 +1015,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -1028,9 +1046,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -1046,8 +1064,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -1063,6 +1087,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -1076,10 +1101,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -1087,19 +1123,19 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.0 # v4.20.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.0 # v4.20.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -1146,7 +1182,7 @@ jobs:
             - name: native-app-cache (restore)
               id: native-app-cache
               if: '!inputs.force-base'
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.0 # v4.20.0
               with:
                   mode: restore
                   path: .ci-cache/android-native-app/${{ matrix.name }}
@@ -1163,7 +1199,7 @@ jobs:
             - name: build-android-app
               id: build
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/build-android-app@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/build-android-app@v4.20.0 # v4.20.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   cmdline-tools-version: ${{ inputs.cmdline-tools-version }}
@@ -1172,13 +1208,13 @@ jobs:
                   android-abis: ${{ needs.android-abis.outputs.abis }}
                   android-sdk-cache-save: 'false'
                   output-dir: .ci-cache/android-native-app/${{ matrix.name }}
-                  gradle-cache-key: gradle-${{ matrix.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.appDir), format('{0}/android/**/*.gradle*', matrix.appDir), format('{0}/android/gradle/*.versions.toml', matrix.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json') }}
+                  gradle-cache-key: gradle-${{ matrix.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.appDir), format('{0}/android/**/*.gradle*', matrix.appDir), format('{0}/android/gradle/*.versions.toml', matrix.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb') }}
                   gradle-cache-restore-keys: |
                       gradle-${{ matrix.name }}-${{ runner.os }}-
 
             - name: native-app-cache (save)
               if: steps.native-app-cache.outputs.cache-hit != 'true' && !inputs.force-base
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.0 # v4.20.0
               with:
                   mode: save
                   path: .ci-cache/android-native-app/${{ matrix.name }}
@@ -1189,7 +1225,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: inputs.publish-base && github.ref_name == github.event.repository.default_branch
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v4.20.0 # v4.20.0
               with:
                   mode: publish
                   platform: android

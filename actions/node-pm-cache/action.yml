@@ -9,7 +9,7 @@ description: >-
   nothing else can ever restore it.
 inputs:
   package-manager:
-    description: '`npm`, `yarn` or `pnpm`. The manager must already be on PATH.'
+    description: '`npm`, `yarn`, `pnpm` or `bun`. The manager must already be on PATH.'
     required: true
   working-directory:
     description: Directory holding the lockfile.
@@ -66,8 +66,13 @@ runs:
             if [ ! -f "$lockfile" ] && [ -f npm-shrinkwrap.json ]; then lockfile=npm-shrinkwrap.json; fi
             store="$(npm config get cache)"
             ;;
+          bun)
+            lockfile=bun.lock
+            if [ ! -f "$lockfile" ] && [ -f bun.lockb ]; then lockfile=bun.lockb; fi
+            store="$(bun pm cache)"
+            ;;
           *)
-            echo "::error::Unsupported package-manager '$PACKAGE_MANAGER'; expected npm, yarn or pnpm."
+            echo "::error::Unsupported package-manager '$PACKAGE_MANAGER'; expected npm, yarn, pnpm or bun."
             exit 1
             ;;
         esac
