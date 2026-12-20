@@ -467,7 +467,7 @@ jobs:
             - name: Apply EAS_EXTRA_ENV
               id: eas-extra-env
               if: env.HAS_EAS_EXTRA_ENV == 'true'
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.0 # v4.20.0
               with:
                   env: ${{ secrets.EAS_EXTRA_ENV }}
                   label: EAS_EXTRA_ENV
@@ -602,7 +602,7 @@ jobs:
 
             - name: Resolve every target's eas.json build profile
               id: profile-env
-              uses: rnw-community/mobile-ci/actions/eas-profile-env@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/eas-profile-env@v4.20.0 # v4.20.0
               with:
                   app-dir: ${{ inputs.app-dir }}
                   profiles: ${{ fromJSON(steps.targets.outputs.profiles) }}
@@ -847,14 +847,14 @@ jobs:
             - name: Restore package manager cache
               id: pm-cache
               if: steps.targets.outputs.install == 'true'
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@2500056315d9acdfedc5fa27b0a535b6a051b8d1 # feat/bun-package-manager fleet-validation pin
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.0 # v4.20.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               if: steps.targets.outputs.install == 'true'
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.0 # v4.20.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -894,7 +894,7 @@ jobs:
             - name: Resolve every target's runtime version under its build env
               if: steps.targets.outputs.record == 'true'
               id: fingerprints
-              uses: rnw-community/mobile-ci/actions/ota-runtime-version@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/ota-runtime-version@v4.20.0 # v4.20.0
               with:
                   app-dir: ${{ inputs.app-dir }}
                   targets: ${{ steps.resolved.outputs.targets }}
@@ -964,7 +964,7 @@ jobs:
             - name: Compare every target with its EAS channel
               if: steps.targets.outputs.eas-baseline == 'true'
               id: eas-baseline
-              uses: rnw-community/mobile-ci/actions/eas-channel-fingerprint@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/eas-channel-fingerprint@v4.20.0 # v4.20.0
               with:
                   app-dir: ${{ inputs.app-dir }}
                   targets: ${{ steps.resolved.outputs.targets }}
@@ -1092,7 +1092,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Validate required secrets
@@ -1216,7 +1216,7 @@ jobs:
 
             - name: Apply EAS_EXTRA_ENV
               if: env.HAS_EAS_EXTRA_ENV == 'true'
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.0 # v4.20.0
               with:
                   env: ${{ secrets.EAS_EXTRA_ENV }}
                   label: EAS_EXTRA_ENV
@@ -1346,13 +1346,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@2500056315d9acdfedc5fa27b0a535b6a051b8d1 # feat/bun-package-manager fleet-validation pin
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.0 # v4.20.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.0 # v4.20.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -1612,7 +1612,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -1693,7 +1693,7 @@ jobs:
 
             - name: Apply EAS_EXTRA_ENV
               if: env.HAS_EAS_EXTRA_ENV == 'true'
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.0 # v4.20.0
               with:
                   env: ${{ secrets.EAS_EXTRA_ENV }}
                   label: EAS_EXTRA_ENV
@@ -1823,13 +1823,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@2500056315d9acdfedc5fa27b0a535b6a051b8d1 # feat/bun-package-manager fleet-validation pin
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.0 # v4.20.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.0 # v4.20.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -1959,7 +1959,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Validate required secrets
@@ -2079,7 +2079,7 @@ jobs:
 
             - name: Apply EAS_EXTRA_ENV
               if: env.HAS_EAS_EXTRA_ENV == 'true'
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.0 # v4.20.0
               with:
                   env: ${{ secrets.EAS_EXTRA_ENV }}
                   label: EAS_EXTRA_ENV
@@ -2209,13 +2209,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@2500056315d9acdfedc5fa27b0a535b6a051b8d1 # feat/bun-package-manager fleet-validation pin
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.0 # v4.20.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.0 # v4.20.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -2563,7 +2563,7 @@ jobs:
         timeout-minutes: ${{ inputs.plan-timeout-minutes }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Download the submitted-target markers
@@ -2649,7 +2649,7 @@ jobs:
         steps:
             - name: Apply RunsOn cache bypass
               if: needs.plan.outputs.decision == 'native'
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.19.1 # v4.19.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.0 # v4.20.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Download the submitted-target markers
