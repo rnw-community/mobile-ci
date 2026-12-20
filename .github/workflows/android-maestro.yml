@@ -1487,7 +1487,7 @@ jobs:
                   android-abis: ${{ needs.detect.outputs.android-abis }}
                   android-sdk-cache-save: 'false'
                   output-dir: .ci-cache/android-native-app/${{ matrix.name }}
-                  gradle-cache-key: gradle-${{ matrix.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.appDir), format('{0}/android/**/*.gradle*', matrix.appDir), format('{0}/android/gradle/*.versions.toml', matrix.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json') }}
+                  gradle-cache-key: gradle-${{ matrix.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.appDir), format('{0}/android/**/*.gradle*', matrix.appDir), format('{0}/android/gradle/*.versions.toml', matrix.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb') }}
                   gradle-cache-restore-keys: |
                       gradle-${{ matrix.name }}-${{ runner.os }}-
 
