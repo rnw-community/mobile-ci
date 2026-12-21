@@ -303,11 +303,30 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     pass_case
 fi
 
+case_start 'clearing a failed SDK download keeps a provisioned package that has source.properties but no package.xml'
+clear_workspace
+mkdir -p "$sdk/platform-tools"
+touch "$sdk/platform-tools/source.properties" "$sdk/platform-tools/adb"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=35.0.0
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
+    && assert_equals 'yes' "$([ -e "$sdk/platform-tools/adb" ] && echo yes)" 'provisioned platform-tools kept'; then
+    pass_case
+fi
+
 case_start 'clearing with no build-tools version fails closed and deletes nothing'
 clear_workspace
 run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=
 if assert_equals 1 "$STEP_STATUS" status \
     && assert_equals 'yes yes' "$([ -e "$sdk/build-tools/34.0.0/package.xml" ] && echo yes) $([ -d "$sdk/.temp" ] && echo yes)" 'SDK untouched'; then
+    pass_case
+fi
+
+case_start 'clearing with a build-tools version that is not a plain version fails closed and deletes nothing'
+clear_workspace
+mkdir -p "$sdk/platform-tools"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=../licenses
+if assert_equals 1 "$STEP_STATUS" status \
+    && assert_equals 'yes yes yes' "$([ -d "$sdk/licenses" ] && echo yes) $([ -d "$sdk/.temp" ] && echo yes) $([ -d "$sdk/platform-tools" ] && echo yes)" 'SDK untouched'; then
     pass_case
 fi
 

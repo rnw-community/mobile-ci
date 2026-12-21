@@ -45,7 +45,9 @@ On a self-hosted runner whose image already carries a usable SDK at the root
 `build-tools`), the restore, setup and save are all skipped. Anything less falls
 through to the cache and `setup-android`. A failed `setup-android` gets one
 more attempt after its download staging and any half-installed package (one
-with no `package.xml`) are cleared; installed packages are kept. A plan with `repack: false`
+with neither `package.xml` nor `source.properties`) are cleared; installed and
+hand-provisioned packages are kept, and a `android-build-tools-version` that is
+not a plain version fails the step before anything is deleted. A plan with `repack: false`
 asks the registry only whether the base exists and pulls nothing.
 
 The collecting job also fails closed when two targets with different `appId`

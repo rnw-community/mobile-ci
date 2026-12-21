@@ -801,10 +801,16 @@ jobs:
                     echo "::error::Cannot clear the failed Android SDK download without an SDK root and a build-tools version."
                     exit 1
                   fi
+                  case "$BUILD_TOOLS_VERSION" in
+                    *[!0-9A-Za-z.-]* | .* )
+                      echo "::error::android-build-tools-version '$BUILD_TOOLS_VERSION' is not a plain version; not deleting anything under $SDK_ROOT."
+                      exit 1
+                      ;;
+                  esac
                   echo "::warning::Setting up the Android SDK in $SDK_ROOT failed; clearing its download staging and any half-installed package, then trying once more."
                   rm -rf "$SDK_ROOT/.temp" "$SDK_ROOT/.downloadIntermediates"
                   for package in "build-tools/$BUILD_TOOLS_VERSION" platform-tools; do
-                    if [ ! -f "$SDK_ROOT/$package/package.xml" ]; then
+                    if [ ! -f "$SDK_ROOT/$package/package.xml" ] && [ ! -f "$SDK_ROOT/$package/source.properties" ]; then
                       rm -rf "${SDK_ROOT:?}/$package"
                     fi
                   done
