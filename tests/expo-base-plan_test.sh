@@ -271,13 +271,43 @@ else
     pass_case
 fi
 
-case_start 'clearing a failed SDK download removes the partial packages and keeps the rest of the SDK'
-workspace="$(new_workflow_workspace "$PLAN_WORKFLOW" plan 'Clear the failed Android SDK download' 2>/dev/null || true)"
-sdk="$workspace/sdk"
-mkdir -p "$sdk/build-tools/35.0.0" "$sdk/build-tools/34.0.0" "$sdk/platform-tools" "$sdk/.temp" "$sdk/cmdline-tools/16.0/bin" "$sdk/licenses"
+clear_workspace() {
+    workspace="$(new_workflow_workspace "$PLAN_WORKFLOW" plan 'Clear the failed Android SDK download')"
+    sdk="$workspace/sdk"
+    mkdir -p "$sdk/.temp" "$sdk/.downloadIntermediates" "$sdk/build-tools/34.0.0" "$sdk/cmdline-tools/16.0/bin" "$sdk/licenses"
+    touch "$sdk/build-tools/34.0.0/package.xml"
+}
+
+case_start 'clearing a failed SDK download removes the download staging and the half-installed packages, nothing else'
+clear_workspace
+mkdir -p "$sdk/build-tools/35.0.0" "$sdk/platform-tools"
 run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=35.0.0
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log" 2>/dev/null))" \
-    && assert_equals 'build-tools/34.0.0 cmdline-tools/16.0 licenses' "$(cd "$sdk" && find . -mindepth 1 -maxdepth 2 -type d ! -name build-tools ! -name cmdline-tools ! -name bin | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//')" 'what is left of the SDK'; then
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))"; then
+    left=''
+    for path in .temp .downloadIntermediates build-tools/35.0.0 platform-tools; do
+        [ ! -e "$sdk/$path" ] || left="$left $path"
+    done
+    for path in build-tools/34.0.0/package.xml cmdline-tools/16.0/bin licenses; do
+        [ -e "$sdk/$path" ] || left="$left lost:$path"
+    done
+    assert_equals '' "$left" 'paths left behind or lost' && pass_case
+fi
+
+case_start 'clearing a failed SDK download keeps packages that finished installing'
+clear_workspace
+mkdir -p "$sdk/build-tools/35.0.0" "$sdk/platform-tools"
+touch "$sdk/build-tools/35.0.0/package.xml" "$sdk/platform-tools/package.xml"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=35.0.0
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
+    && assert_equals 'yes yes' "$([ -e "$sdk/build-tools/35.0.0/package.xml" ] && echo yes) $([ -e "$sdk/platform-tools/package.xml" ] && echo yes)" 'installed packages kept'; then
+    pass_case
+fi
+
+case_start 'clearing with no build-tools version fails closed and deletes nothing'
+clear_workspace
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=
+if assert_equals 1 "$STEP_STATUS" status \
+    && assert_equals 'yes yes' "$([ -e "$sdk/build-tools/34.0.0/package.xml" ] && echo yes) $([ -d "$sdk/.temp" ] && echo yes)" 'SDK untouched'; then
     pass_case
 fi
 

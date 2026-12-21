@@ -54,7 +54,7 @@ INFRA_PATTERNS = [
         r'an error occurred trying to start process',
         r'process completed with exit code (127|137|143)\b',
         r'^infrastructure failure:',
-        r'failed to (create|finalize)artifact: .*\((5[0-9][0-9]|429)\)',
+        r'failed to (create|finalize)artifact: [^()]*failed request: \((5[0-9][0-9]|429)\)',
     )
 ]
 TIMED_OUT = re.compile(r'exceeded the maximum execution time', re.I)

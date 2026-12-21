@@ -85,6 +85,20 @@ if assert_equals test-failure "$(step_output "$workspace" decision)" decision \
     pass_case
 fi
 
+case_start 'a 4xx artifact failure whose description quotes a 5xx is still not infra'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to CreateArtifact: Received non-retryable error: Failed request: (409) Conflict: artifact build (503) already exists"
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
+case_start 'a FinalizeArtifact the service throttled with a 429 is infra'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to FinalizeArtifact: Failed to make request after 5 attempts: Failed request: (429) Too Many Requests"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
 case_start 'a test failure anywhere in the run means nothing is re-run'
 scenario "$FAILED" "1|Maestro shard 0 (e2e)|failure|$LOST
 2|Maestro shard 1 (e2e)|failure|Assertion is false: \"Home\" is visible"

@@ -797,8 +797,17 @@ jobs:
                   BUILD_TOOLS_VERSION: ${{ inputs.android-build-tools-version }}
               run: |
                   set -euo pipefail
-                  echo "::warning::Setting up the Android SDK in $SDK_ROOT failed; clearing its partial platform-tools and build-tools $BUILD_TOOLS_VERSION download and trying once more."
-                  rm -rf "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION" "$SDK_ROOT/platform-tools" "$SDK_ROOT/.temp"
+                  if [ -z "$SDK_ROOT" ] || [ -z "$BUILD_TOOLS_VERSION" ]; then
+                    echo "::error::Cannot clear the failed Android SDK download without an SDK root and a build-tools version."
+                    exit 1
+                  fi
+                  echo "::warning::Setting up the Android SDK in $SDK_ROOT failed; clearing its download staging and any half-installed package, then trying once more."
+                  rm -rf "$SDK_ROOT/.temp" "$SDK_ROOT/.downloadIntermediates"
+                  for package in "build-tools/$BUILD_TOOLS_VERSION" platform-tools; do
+                    if [ ! -f "$SDK_ROOT/$package/package.xml" ]; then
+                      rm -rf "${SDK_ROOT:?}/$package"
+                    fi
+                  done
 
             - name: Set up Android SDK for the repack, second attempt
               if: steps.sdk-setup.outcome == 'failure'
