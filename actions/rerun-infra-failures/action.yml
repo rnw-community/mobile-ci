@@ -1,12 +1,12 @@
 name: rerun-infra-failures
 description: >-
-  Re-runs a failed workflow run's failed jobs once when every failure is
-  infrastructure (lost runner, exec format error, job not acquired, shutdown
+  Re-runs a failed workflow run's failed jobs, or the whole run, once when
+  every failure is infrastructure (lost runner, exec format error, job not acquired, shutdown
   signal, disk full, network, timeout, missing command), classified from the
   jobs' annotations with the same rules as scripts/ci-metrics.py. A test
   failure anywhere in the run means nothing is re-run. A run a job timeout left
   cancelled counts; one a user or concurrency cancelled does not. Call it from
-  a workflow_run job; it needs actions write and checks read.
+  a workflow_run job; it needs actions write, checks read, contents read and pull-requests read.
 inputs:
   run-id:
     description: Workflow run id to inspect, e.g. github.event.workflow_run.id.
@@ -23,13 +23,21 @@ inputs:
     description: true classifies and reports without re-running anything.
     required: false
     default: 'false'
+  scope:
+    description: >-
+      failed-jobs re-runs only the failed jobs and their dependents. all re-runs
+      the whole run, for a runner fleet whose artifact store scopes artifacts to
+      one run attempt, where a re-run job cannot download what an earlier
+      attempt's jobs uploaded.
+    required: false
+    default: failed-jobs
   github-token:
-    description: Token with actions write and checks read on the repository.
+    description: Token with actions write, checks read, contents read and pull-requests read on the repository.
     required: false
     default: ${{ github.token }}
 outputs:
   decision:
-    description: rerun, test-failure, retries-exhausted, unclassified, nothing-failed or not-finished.
+    description: rerun, test-failure, retries-exhausted, unclassified, nothing-failed, not-finished, superseded or freshness-check-failed.
     value: ${{ steps.classify.outputs.decision }}
   infra-jobs:
     description: Number of failed jobs classified as infrastructure.
@@ -58,4 +66,5 @@ runs:
         RUN_ID: ${{ inputs.run-id }}
         MAX_ATTEMPTS: ${{ inputs.max-attempts }}
         DRY_RUN: ${{ inputs.dry-run }}
+        SCOPE: ${{ inputs.scope }}
       run: python3 -I "$GITHUB_ACTION_PATH/rerun.py"

@@ -4,7 +4,8 @@
 tester-army suite runs from a Linux runner against Android devices leased from a
 simlock farm.
 
-**detect** (turbo-affected gate, e2e call validation, and build-strategy
+**detect** (turbo-affected gate, which checks the repository out only when
+the verdict needs it, e2e call validation, and build-strategy
 resolution, hosted `ubuntu-latest`) → **plan** (one leg per `targets` entry, on
 the repack pool — compute the native key with
 [`expo-native-key`](../../actions/expo-native-key), look up the base binary
@@ -77,6 +78,7 @@ the key.
 | `exempt-paths`                  | no       | `''`                                               | Newline- or comma-separated pathspec globs relative to the repository root, e.g. `docs/**`, `**/*.md`, `apps/website/**`. A pull request whose every changed file (`base...HEAD`) matches one skips the run without turbo detection. One non-exempt file, an empty diff, or a diff that cannot be computed (logged as a `::warning::`) runs normal detection instead. See the [`turbo-affected` README](../../actions/turbo-affected/README.md). |
 | `trigger-paths`                 | no       | `''`                                               | Newline- or comma-separated pathspec globs relative to the repository root, e.g. `.github/workflows/e2e.yml`, `e2e/**`. A pull request that changes a matching file (`base...HEAD`, renames counted at both paths) runs without turbo detection, which never attributes a file outside a workspace package to one. `**` runs every pull request, which is what an empty `target-packages` did before v3.3.0. Wins over `exempt-paths`; a diff that cannot be computed runs, with a `::warning::`. See the [`turbo-affected` README](../../actions/turbo-affected/README.md). |
 | `force-label` | no | `''` | Pull request label that runs the pipeline whatever turbo reports: with it on the pull request, `detect` reports affected without turbo (even for an `exempt-paths`-only diff) and the status summary reads `passed (forced by the <label> label)`. Add `labeled` to the caller's `pull_request` `types` so adding the label starts a run (see [Forcing a run](#forcing-a-run)). Empty never forces. |
+| `affected` | no | `''` | The caller's own verdict, `'true'` or `'false'`, for a caller that already knows whether the app is affected: `detect` then checks out nothing and runs no turbo (see [Supplying the verdict](#supplying-the-verdict)). `force-label` still forces a run. Any other value fails `detect`. Empty detects. |
 | `expo-fingerprint-version`      | no       | `0.20.6`                                           | Pinned `@expo/fingerprint` npm version. |
 | `android-abis`                  | no       | `auto`                                             | Comma-separated ABIs the native build compiles, passed to Gradle as `-PreactNativeArchitectures`. `auto` is `arm64-v8a`, the ABI of the farm's emulators; when `gradle-args` or `build-env` already pins `reactNativeArchitectures`, `auto` leaves it to that pin. An explicit value that contradicts such a pin fails the run. Empty compiles every ABI the project declares. Part of the native key — see [Android ABIs](#android-abis-and-the-sdk-cache). |
 | `e2e-dir`                       | **yes** | `''`                                      | Directory of the e2e project (its `package.json`, lockfile and e2e config), relative to the repository root. |
@@ -86,12 +88,16 @@ the key.
 | `e2e-command`                   | no       | `npx e2e run --target android`                     | Runs the suite, in `e2e-dir`. Gets the [environment contract](#e2e-suite-on-simlock); must write its report under `e2e-dir/.e2e`. |
 | `e2e-workers`                   | no       | `1`                                                | Devices leased and tests run at once per target (`E2E_WORKERS`). Lowered to the farm's free Android capacity when the farm reports it. |
 | `e2e-retries`                   | no       | `1`                                                | Retries per failed test inside the run (`E2E_RETRIES`). |
-| `e2e-timeout-minutes`           | no       | `60`                                               | Timeout of the e2e job. |
+| `e2e-timeout-minutes`           | no       | `60`                                               | Timeout of the e2e job. The suite is interrupted 5 minutes before it, so its partial report is kept and the run fails as infrastructure (retried by `rerun-infra-failures`) instead of being cancelled. |
+| `e2e-capacity-wait-minutes`     | no       | `10`                                               | How long the suite waits for a busy farm to free half the devices an idle farm would give it, before failing as infrastructure. |
+| `e2e-full-capacity-wait-minutes` | no       | `5`                                                | How long the suite, with at least half its devices free, keeps waiting for all of them before it starts with fewer workers. The workers are fixed for the whole run, so one started short stays short; `0` starts at once. Both waits stop at the `e2e-timeout-minutes` deadline. |
 | `simlock-url`                   | **yes** | `''`                                      | Base URL of the simlock gateway or worker (`SIMLOCK_URL`), reachable from `e2e-runner-labels`. |
 | `node-version`                  | no       | `22.x`                                             | Node version for `actions/setup-node`. |
 | `install-command`               | no       | `yarn install --immutable`                         | JS dependency install command. |
+| `install-cache-paths` | no | `''` | Newline-separated paths or globs, relative to the repository root, that `install-command`'s dependency scripts download outside the package manager's store (e.g. a postinstall fetching native binaries into its own package directory). Restored before the install, saved after it off pull requests on a miss; a failed restore or save never fails the job. Empty turns it off. See [`install-cache`](../../actions/install-cache/README.md). |
+| `install-cache-key` | no | `''` | Key for `install-cache-paths`, prefixed `install-cache-v1-<runner os>-`; set both or neither. Change it whenever the downloaded files change, e.g. with the dependency's version. |
 | `enable-corepack`               | no       | `true`                                             | Run `corepack enable` before install. Skipped when the resolved package manager is `pnpm` (provisioned by `pnpm/action-setup`). |
-| `package-manager`               | no       | `''` (auto-detect)                                 | Override the JS package manager (`yarn`, `pnpm`, `npm`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm provisioning and, in the jobs that configure one, the package-manager dependency cache (`node-pm-cache`: restored on every event, saved only off pull requests) — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`. See [Package manager](../../README.md#package-manager). |
+| `package-manager`               | no       | `''` (auto-detect)                                 | Override the JS package manager (`yarn`, `pnpm`, `npm`, `bun`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json` / `bun.lock` or `bun.lockb`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm and bun provisioning and, in the jobs that configure one, the package-manager dependency cache (`node-pm-cache`: restored on every event, saved only off pull requests) — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`; resolving to `bun` sets up the bun version `package.json` declares. See [Package manager](../../README.md#package-manager). |
 | `build-command`                 | no       | `''`                                               | Optional workspace JS build command run at repo root before the native build. |
 | `build-env`                     | no       | `''`                                               | Newline-separated `KEY=VALUE` pairs appended to `$GITHUB_ENV` at the start of the build job. Rejects (fails closed) any line without `=` or whose name does not match `^[A-Za-z_][A-Za-z0-9_]*$`. |
 | `build-strategy`                | no       | `auto`                                             | How this pull request gets the APK its e2e suite installs. `auto` computes the native key, looks up the base binary published for it, and repacks that base with this commit's JavaScript; only a key with no published base runs Gradle — and when it does on the default branch, the base it builds is published for the next run. `repack` refuses to run Gradle at all: a missing base fails the build. `native` is the escape hatch and a regression — every pull request then rebuilds the APK, and that run publishes no base. See [Build strategy](#build-strategy) and [docs/repack.md](../repack.md). |
@@ -200,14 +206,14 @@ workflow's own tag into `e2e-dir/node_modules`, then runs `e2e-command` in
 | `E2E_APP_PATH` | absolute path of the repacked or built `.apk` |
 | `E2E_APP_ID` | the target's `appId` |
 | `E2E_TARGET` | the target's `name` |
-| `E2E_WORKERS` | `e2e-workers`, lowered to the farm's free Android devices split across this call's targets, when the farm reports them (best effort: other runs may lease in between) |
+| `E2E_WORKERS` | `e2e-workers`, lowered to the farm's free Android devices split across this call's targets, when the farm reports them and still has fewer free after `e2e-full-capacity-wait-minutes` (best effort: other runs may lease in between) |
 | `E2E_RETRIES` | `e2e-retries` |
 | `E2E_SESSION` | unique per platform, run, attempt and target; give it to agent-device as the session name |
 | `SIMLOCK_URL`, `SIMLOCK_TOKEN` | `simlock-url` and the `simlock-token` secret |
 
 `e2e-secrets-env` entries are exported to the suite too (masked), for test
 credentials. A target with `tolerateTestFailures` turns failing tests into a
-warning, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. The farm runs **arm64-v8a** emulators, so the APK must contain that ABI. `android-abis: auto` builds exactly that, and [`seed-native-cache.yml`](seed-native-cache.md) must resolve the same value (the ABIs are part of the native key). `detect` rejects a build that leaves arm64-v8a out; an empty `android-abis` builds every ABI the project declares and passes.
+warning, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. A `simlockDevices:` error from `@mobile-ci/e2e-simlock` (a malformed option, or an agent-device older than the farm accepts) or agent-device's own `RPC protocol is incompatible` in a run that wrote no report fails it with a `Setup failure:` annotation instead, which is never retried. The farm runs **arm64-v8a** emulators, so the APK must contain that ABI. `android-abis: auto` builds exactly that, and [`seed-native-cache.yml`](seed-native-cache.md) must resolve the same value (the ABIs are part of the native key). `detect` rejects a build that leaves arm64-v8a out; an empty `android-abis` builds every ABI the project declares and passes.
 
 Your e2e config leases its devices with the package:
 
@@ -585,3 +591,43 @@ jobs:
 
 The label is read from the triggering event's payload, so it applies to every
 later push to the pull request until it is removed.
+
+## Supplying the verdict
+
+`detect` answers "is this app affected?" at the cheapest point that can: the
+force label, then the caller's `affected` input, then the event (a non-PR
+event, or `e2e-result-cache: true`, always runs). None of those reads the
+repository, so `detect` checks nothing out for them. Only a pull request with
+no verdict yet is checked out, blobless, for `trigger-paths`, `exempt-paths`
+and turbo.
+
+A caller that already decided passes the answer, and one detection can serve
+both platforms:
+
+```yaml
+jobs:
+    affected:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        outputs:
+            affected: ${{ steps.affected.outputs.affected }}
+        steps:
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.0.0 # v5.0.0
+              id: affected
+              with:
+                  checkout: true
+                  targets: '[{"name":"app","appDir":"apps/mobile"}]'
+                  base-sha: ${{ github.event.pull_request.base.sha }}
+                  always-affected: ${{ github.event_name != 'pull_request' }}
+    e2e:
+        needs: affected
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.0 # v5.0.0
+        with:
+            affected: ${{ needs.affected.outputs.affected }}
+```
+
+Pass the same output to `ios-e2e.yml`. A caller whose own job already gates
+this call (`if: needs.changes.outputs.mobile == 'true'`) passes
+`affected: 'true'`. `'false'` reports the run as unaffected, exactly as turbo
+would have.

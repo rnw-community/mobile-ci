@@ -127,6 +127,14 @@ on:
                 type: string
                 required: false
                 default: ''
+            affected:
+                description: >-
+                    The caller's own verdict, `'true'` or `'false'`, for a caller that already knows
+                    whether the app is affected: the detect job then reads no repository and runs
+                    no turbo. `force-label` still forces a run. Empty (default) detects.
+                type: string
+                required: false
+                default: ''
             expo-fingerprint-version:
                 type: string
                 required: false
@@ -196,10 +204,28 @@ on:
                 required: false
                 default: '1'
             e2e-timeout-minutes:
-                description: Timeout of the e2e job.
+                description: >-
+                    Timeout of the e2e job. The suite is interrupted 5 minutes before it, so
+                    its partial report is kept and the run fails as infrastructure, which
+                    rerun-infra-failures retries, instead of being cancelled.
                 type: number
                 required: false
                 default: 60
+            e2e-capacity-wait-minutes:
+                description: >-
+                    How long the e2e suite waits for a busy simlock farm to free half the
+                    devices an idle farm would give it, before failing as infrastructure.
+                type: number
+                required: false
+                default: 10
+            e2e-full-capacity-wait-minutes:
+                description: >-
+                    How long the e2e suite, with at least half its devices free, keeps
+                    waiting for all of them before it starts with fewer workers; the
+                    workers stay fixed for the whole run. 0 starts at once.
+                type: number
+                required: false
+                default: 5
             simlock-url:
                 description: >-
                     Base URL of the simlock gateway or worker the e2e suite leases
@@ -215,26 +241,43 @@ on:
                 type: string
                 required: false
                 default: yarn install --immutable
+            install-cache-paths:
+                description: >-
+                    Newline-separated paths or globs, relative to the repository root, that install-command's
+                    dependency scripts download outside the package manager's store (e.g. a postinstall that fetches
+                    native binaries into its own package directory). Restored before install-command, saved after it
+                    off pull requests on a miss; a failed restore or save never fails the job. Set together with
+                    install-cache-key; empty (default) turns the cache off.
+                type: string
+                required: false
+                default: ''
+            install-cache-key:
+                description: >-
+                    Cache key for install-cache-paths, prefixed with install-cache-v1-<runner os>-. Change it whenever
+                    the downloaded files change, e.g. with the dependency's version.
+                type: string
+                required: false
+                default: ''
             enable-corepack:
                 type: boolean
                 required: false
                 default: true
             package-manager:
                 description: >-
-                    JS package manager driving pnpm provisioning and, in the jobs
+                    JS package manager driving pnpm and bun provisioning and, in the jobs
                     that configure one, actions/setup-node's dependency cache.
                     Leave empty to auto-detect at the repository root, in order: an
                     explicit value here, then package.json's
                     devEngines.packageManager / packageManager field (needs jq on
                     the runner), then exactly one root lockfile (yarn.lock,
-                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json). No
+                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json, bun.lock / bun.lockb). No
                     match, an ambiguous
                     match, or an unsupported value fails the job. install-command
                     must match the resolved manager (e.g. pnpm install
                     --frozen-lockfile). Resolving to pnpm additionally requires a
                     pnpm version declared in package.json (packageManager or
                     devEngines.packageManager) because pnpm/action-setup reads it
-                    from there; the corepack step is then skipped.
+                    from there; the corepack step is then skipped. Resolving to bun sets up the bun version package.json declares, and also skips corepack.
                 type: string
                 required: false
                 default: ''
@@ -479,10 +522,6 @@ jobs:
               uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
-            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-              with:
-                  fetch-depth: 0
-                  persist-credentials: false
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
@@ -497,6 +536,8 @@ jobs:
                   exempt-paths: ${{ inputs.exempt-paths }}
                   trigger-paths: ${{ inputs.trigger-paths }}
                   force-label: ${{ inputs.force-label }}
+                  affected: ${{ inputs.affected }}
+                  checkout: true
 
             - name: Resolve the Android ABIs
               id: android-abis
@@ -724,6 +765,8 @@ jobs:
             android-keystore-key-password: ${{ inputs.android-keystore-key-password }}
             node-version: ${{ inputs.node-version }}
             install-command: ${{ inputs.install-command }}
+            install-cache-paths: ${{ inputs.install-cache-paths }}
+            install-cache-key: ${{ inputs.install-cache-key }}
             enable-corepack: ${{ inputs.enable-corepack }}
             package-manager: ${{ inputs.package-manager }}
             build-command: ${{ inputs.build-command }}
@@ -733,7 +776,7 @@ jobs:
             e2e-secrets-env: ${{ secrets.e2e-secrets-env }}
 
     build:
-        name: Build (${{ matrix.target.name }})
+        name: Build
         needs: [detect, plan]
         if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.native-targets != '[]' }}
         runs-on: ${{ fromJSON(inputs.build-runner-labels) }}
@@ -743,14 +786,15 @@ jobs:
             packages: write
             actions: read
         concurrency:
-            group: ${{ (github.ref_name == github.event.repository.default_branch && matrix.target.buildStrategy != 'native') && format('expo-base-publish-{0}-android-{1}-{2}', github.repository, inputs.base-flavor, matrix.target.nativeKey) || format('expo-base-build-{0}-{1}-android{2}-{3}', github.run_id, github.run_attempt, needs.detect.outputs.artifact-scope, matrix.target.name) }}
+            group: ${{ (github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native') && format('expo-base-publish-{0}-android-{1}-{2}', github.repository, inputs.base-flavor, matrix.nativeKey) || format('expo-base-build-{0}-{1}-android{2}-{3}', github.run_id, github.run_attempt, needs.detect.outputs.artifact-scope, matrix.name) }}
             cancel-in-progress: false
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan.outputs.native-targets) }}
+                name: ${{ fromJSON(needs.plan.outputs.native-targets).*.name }}
+                include: ${{ fromJSON(needs.plan.outputs.native-targets) }}
         env:
-            APP_DIR: ${{ matrix.target.appDir }}
+            APP_DIR: ${{ matrix.appDir }}
 
         steps:
             - name: Apply RunsOn cache bypass
@@ -811,15 +855,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -842,9 +886,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -860,8 +904,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -877,6 +927,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -890,10 +941,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -901,7 +963,7 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
@@ -911,11 +973,27 @@ jobs:
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ inputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Save package manager cache
               if: github.event_name != 'pull_request' && steps.pm-cache.outputs.cache-hit != 'true'
@@ -934,53 +1012,53 @@ jobs:
               run: eval "$BUILD_COMMAND"
 
             - name: Generate native project
-              if: matrix.target.prebuildCommand != ''
-              working-directory: ${{ matrix.target.appDir }}
+              if: matrix.prebuildCommand != ''
+              working-directory: ${{ matrix.appDir }}
               shell: bash
               env:
-                  PREBUILD_COMMAND: ${{ matrix.target.prebuildCommand }}
+                  PREBUILD_COMMAND: ${{ matrix.prebuildCommand }}
               run: eval "$PREBUILD_COMMAND"
 
             - name: build-android-app
               id: build
               uses: rnw-community/mobile-ci/actions/build-android-app@v5.0.0 # v5.0.0
               with:
-                  app-dir: ${{ matrix.target.appDir }}
+                  app-dir: ${{ matrix.appDir }}
                   cmdline-tools-version: ${{ inputs.cmdline-tools-version }}
                   gradle-task: ${{ inputs.gradle-task }}
                   gradle-args: ${{ inputs.gradle-args }}
                   android-abis: ${{ needs.detect.outputs.android-abis }}
                   android-sdk-cache-save: 'false'
-                  output-dir: .ci-cache/android-native-app/${{ matrix.target.name }}
-                  gradle-cache-key: gradle-${{ matrix.target.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.target.appDir), format('{0}/android/**/*.gradle*', matrix.target.appDir), format('{0}/android/gradle/*.versions.toml', matrix.target.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json') }}
+                  output-dir: .ci-cache/android-native-app/${{ matrix.name }}
+                  gradle-cache-key: gradle-${{ matrix.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.appDir), format('{0}/android/**/*.gradle*', matrix.appDir), format('{0}/android/gradle/*.versions.toml', matrix.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb') }}
                   gradle-cache-restore-keys: |
-                      gradle-${{ matrix.target.name }}-${{ runner.os }}-
+                      gradle-${{ matrix.name }}-${{ runner.os }}-
 
             - name: Upload the APK for the test jobs
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.target.name }}
-                  path: .ci-cache/android-native-app/${{ matrix.target.name }}/app-release.apk
+                  name: android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
+                  path: .ci-cache/android-native-app/${{ matrix.name }}/app-release.apk
                   if-no-files-found: error
                   retention-days: 1
 
             - name: expo-base-binary (publish)
-              if: github.ref_name == github.event.repository.default_branch && matrix.target.buildStrategy != 'native'
+              if: github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native'
               uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.0.0 # v5.0.0
               with:
                   mode: publish
                   platform: android
                   flavor: ${{ inputs.base-flavor }}
-                  key: ${{ matrix.target.nativeKey }}
+                  key: ${{ matrix.nativeKey }}
                   backend: ${{ inputs.base-backend }}
-                  path: .ci-cache/android-native-app/${{ matrix.target.name }}/app-release.apk
+                  path: .ci-cache/android-native-app/${{ matrix.name }}/app-release.apk
 
             - name: Report that this key is now warm
-              if: github.ref_name == github.event.repository.default_branch && matrix.target.buildStrategy != 'native'
+              if: github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native'
               shell: bash
               env:
-                  TARGET_NAME: ${{ matrix.target.name }}
-                  NATIVE_KEY: ${{ matrix.target.nativeKey }}
+                  TARGET_NAME: ${{ matrix.name }}
+                  NATIVE_KEY: ${{ matrix.nativeKey }}
               run: |
                   echo "### Android ${TARGET_NAME}: base binary published for native key ${NATIVE_KEY}" >> "$GITHUB_STEP_SUMMARY"
                   echo 'Pull requests on this native surface now repack instead of running Gradle.' >> "$GITHUB_STEP_SUMMARY"
@@ -995,7 +1073,7 @@ jobs:
                   key: ${{ steps.build.outputs.android-sdk-cache-key }}
 
     e2e:
-        name: E2E suite (${{ matrix.target.name }})
+        name: E2E suite
         needs: [detect, plan, build]
         if: ${{ !cancelled() && needs.detect.outputs.affected == 'true' && needs.plan.result == 'success' && needs.plan.outputs.test-targets != '[]' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
         runs-on: ${{ fromJSON(inputs.e2e-runner-labels != '' && inputs.e2e-runner-labels || inputs.repack-runner-labels) }}
@@ -1003,12 +1081,17 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan.outputs.test-targets) }}
+                name: ${{ fromJSON(needs.plan.outputs.test-targets).*.name }}
+                include: ${{ fromJSON(needs.plan.outputs.test-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
               uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
+            - name: Record when the job started
+              id: job-start
+              shell: bash
+              run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
             - name: Checkout repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
               with:
@@ -1018,8 +1101,8 @@ jobs:
                   node-version: ${{ inputs.e2e-node-version }}
             - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
               with:
-                  name: android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.target.name }}
-                  path: .ci-artifacts/android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.target.name }}
+                  name: android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
+                  path: .ci-artifacts/android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
             - name: Apply e2e-secrets-env
               uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.0 # v5.0.0
               with:
@@ -1035,14 +1118,18 @@ jobs:
                   e2e-dir: ${{ inputs.e2e-dir }}
                   install-command: ${{ inputs.e2e-install-command }}
                   command: ${{ inputs.e2e-command }}
-                  app-path: ${{ github.workspace }}/.ci-artifacts/android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.target.name }}/app-release.apk
-                  app-id: ${{ matrix.target.appId }}
-                  target: ${{ matrix.target.name }}
+                  app-path: ${{ github.workspace }}/.ci-artifacts/android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}/app-release.apk
+                  app-id: ${{ matrix.appId }}
+                  target: ${{ matrix.name }}
                   targets: ${{ needs.plan.outputs.test-targets }}
                   workers: ${{ inputs.e2e-workers }}
                   retries: ${{ inputs.e2e-retries }}
-                  session: e2e-android-${{ github.run_id }}-${{ github.run_attempt }}${{ needs.detect.outputs.artifact-scope }}-${{ matrix.target.name }}
-                  tolerated: ${{ matrix.target.tolerateTestFailures }}
+                  capacity-wait-minutes: ${{ inputs.e2e-capacity-wait-minutes }}
+                  full-capacity-wait-minutes: ${{ inputs.e2e-full-capacity-wait-minutes }}
+                  job-timeout-minutes: ${{ inputs.e2e-timeout-minutes }}
+                  job-started-at: ${{ steps.job-start.outputs.epoch }}
+                  session: e2e-android-${{ github.run_id }}-${{ github.run_attempt }}${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
+                  tolerated: ${{ matrix.tolerateTestFailures }}
                   simlock-url: ${{ inputs.simlock-url }}
                   simlock-token: ${{ secrets.simlock-token }}
             - name: Release the devices the suite left leased
@@ -1058,14 +1145,14 @@ jobs:
               if: ${{ always() && steps.run.outcome != 'skipped' }}
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: e2e-android${{ needs.detect.outputs.artifact-scope }}-${{ matrix.target.name }}
+                  name: e2e-android${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
                   path: ${{ inputs.e2e-dir }}/.e2e
                   retention-days: ${{ inputs.artifact-retention-days }}
                   include-hidden-files: true
                   if-no-files-found: warn
 
     cache-pass:
-        name: Record E2E pass (${{ matrix.target.name }})
+        name: Record E2E pass
         needs: [detect, plan, build, e2e]
         if: ${{ !cancelled() && needs.plan.result == 'success' && needs.e2e.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && needs.plan.outputs.cache-targets != '[]' }}
         runs-on: ${{ fromJSON(inputs.control-runner-labels) }}
@@ -1073,7 +1160,8 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan.outputs.cache-targets) }}
+                name: ${{ fromJSON(needs.plan.outputs.cache-targets).*.name }}
+                include: ${{ fromJSON(needs.plan.outputs.cache-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
               uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
@@ -1085,7 +1173,7 @@ jobs:
               with:
                   mode: publish
                   platform: android
-                  key: ${{ matrix.target.e2eCacheKey }}
+                  key: ${{ matrix.e2eCacheKey }}
 
     status:
         name: Android E2E result

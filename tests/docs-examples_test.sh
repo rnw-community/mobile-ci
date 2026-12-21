@@ -34,6 +34,15 @@ else
     fail_case "$output"
 fi
 
+case_start 'the documented store-screenshots caller accepts call-scope'
+sed -e '/^            call-scope:/d' -e '/^            ios-target: >-$/i\            call-scope: brand-a-ios' \
+    "$REPO_ROOT/docs/workflows/store-screenshots.md" > "$scratch/scoped-screenshots.md"
+if output="$(python3 "$CHECKER" "$REPO_ROOT" "$scratch/scoped-screenshots.md" 2>&1)"; then
+    pass_case
+else
+    fail_case "$output"
+fi
+
 sed 's/^            e2e-dir: e2e$/&\n            e2e-directory: e2e/' "$EXAMPLE" > "$scratch/unknown-input.yml"
 expect_rejected 'an example passing an input the workflow does not declare is rejected' \
     "$scratch/unknown-input.yml" "has no input 'e2e-directory'"
@@ -70,9 +79,9 @@ cat > "$scratch/doc.md" <<'MARKDOWN'
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v4.2.0 # v4.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.0 # v5.0.0
         with:
-            android-driver: redroid
+            e2e-dir: e2e
             emulator-flavour: google_apis
 ```
 MARKDOWN

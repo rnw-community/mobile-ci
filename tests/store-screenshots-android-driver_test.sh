@@ -52,7 +52,7 @@ case_start 'the avd emulator gets its own wiped AVD and every emulator input'
 start_with="$(query '[s for s in by_uses("rnw-community/mobile-ci/actions/android-emulator@") if s["with"]["mode"] == "start"][0]["with"]')"
 unwired=''
 for pair in api-level:emulator-api-level target:emulator-target arch:emulator-arch profile:emulator-profile \
-    ram-size:emulator-ram-size heap-size:emulator-heap-size cores:emulator-cores \
+    ram-size:emulator-ram-size heap-size:emulator-heap-size cores:emulator-cores emulator-options:emulator-options \
     emulator-slots-dir:emulator-slots-dir emulator-slot-timeout-minutes:emulator-slot-timeout-minutes; do
     case "$start_with" in
         *"\"${pair%%:*}\": \"\${{ inputs.${pair#*:} }}\""*) ;;

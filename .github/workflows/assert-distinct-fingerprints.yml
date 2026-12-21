@@ -69,6 +69,23 @@ on:
                 type: string
                 required: false
                 default: yarn install --immutable
+            install-cache-paths:
+                description: >-
+                    Newline-separated paths or globs, relative to the repository root, that install-command's
+                    dependency scripts download outside the package manager's store (e.g. a postinstall that fetches
+                    native binaries into its own package directory). Restored before install-command, saved after it
+                    off pull requests on a miss; a failed restore or save never fails the job. Set together with
+                    install-cache-key; empty (default) turns the cache off.
+                type: string
+                required: false
+                default: ''
+            install-cache-key:
+                description: >-
+                    Cache key for install-cache-paths, prefixed with install-cache-v1-<runner os>-. Change it whenever
+                    the downloaded files change, e.g. with the dependency's version.
+                type: string
+                required: false
+                default: ''
             enable-corepack:
                 type: boolean
                 required: false
@@ -83,13 +100,14 @@ permissions:
 
 jobs:
     key:
-        name: Native key (${{ matrix.target.name }})
+        name: Native key
         runs-on: ${{ fromJSON(inputs.runner-labels) }}
         timeout-minutes: ${{ inputs.timeout-minutes }}
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(inputs.targets) }}
+                name: ${{ fromJSON(inputs.targets).*.name }}
+                include: ${{ fromJSON(inputs.targets) }}
         steps:
             - name: Apply RunsOn cache bypass
               uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
@@ -111,11 +129,27 @@ jobs:
               shell: bash
               run: corepack enable
 
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ inputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Build workspace JS dependencies
               if: inputs.build-command != ''
@@ -125,11 +159,11 @@ jobs:
               run: eval "$BUILD_COMMAND"
 
             - name: Generate native project
-              if: matrix.target.prebuildCommand != ''
-              working-directory: ${{ matrix.target.appDir }}
+              if: matrix.prebuildCommand != ''
+              working-directory: ${{ matrix.appDir }}
               shell: bash
               env:
-                  PREBUILD_COMMAND: ${{ matrix.target.prebuildCommand }}
+                  PREBUILD_COMMAND: ${{ matrix.prebuildCommand }}
               run: eval "$PREBUILD_COMMAND"
 
             - name: expo-native-key
@@ -137,17 +171,17 @@ jobs:
               uses: rnw-community/mobile-ci/actions/expo-native-key@v5.0.0 # v5.0.0
               with:
                   platform: ${{ inputs.platform }}
-                  working-directory: ${{ matrix.target.appDir }}
+                  working-directory: ${{ matrix.appDir }}
                   flavor: ${{ inputs.base-flavor }}
                   extra-env: ${{ inputs.fingerprint-env }}
-                  toolchain: ${{ inputs.toolchain }}${{ matrix.target.workspace && format('-{0}', matrix.target.workspace) || '' }}${{ matrix.target.scheme && format('-{0}', matrix.target.scheme) || '' }}
+                  toolchain: ${{ inputs.toolchain }}${{ matrix.workspace && format('-{0}', matrix.workspace) || '' }}${{ matrix.scheme && format('-{0}', matrix.scheme) || '' }}
                   fingerprint-config: ${{ inputs.fingerprint-config }}
                   fingerprint-version: ${{ inputs.expo-fingerprint-version }}
 
             - name: Record this target's key
               shell: bash
               env:
-                  TARGET: ${{ toJSON(matrix.target) }}
+                  TARGET: ${{ toJSON(matrix) }}
                   NATIVE_KEY: ${{ steps.native-key.outputs.key }}
                   FINGERPRINT: ${{ steps.native-key.outputs.fingerprint }}
                   CONFIG_HASH: ${{ steps.native-key.outputs.config-hash }}
@@ -164,7 +198,7 @@ jobs:
             - name: Upload this target's key
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: distinct-keys-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.platform }}-${{ matrix.target.name }}
+                  name: distinct-keys-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.platform }}-${{ matrix.name }}
                   path: .ci-artifacts/key/key.json
                   if-no-files-found: error
                   retention-days: 1

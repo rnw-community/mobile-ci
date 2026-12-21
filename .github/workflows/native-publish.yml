@@ -66,26 +66,43 @@ on:
                 type: string
                 required: false
                 default: yarn install --immutable
+            install-cache-paths:
+                description: >-
+                    Newline-separated paths or globs, relative to the repository root, that install-command's
+                    dependency scripts download outside the package manager's store (e.g. a postinstall that fetches
+                    native binaries into its own package directory). Restored before install-command, saved after it
+                    off pull requests on a miss; a failed restore or save never fails the job. Set together with
+                    install-cache-key; empty (default) turns the cache off.
+                type: string
+                required: false
+                default: ''
+            install-cache-key:
+                description: >-
+                    Cache key for install-cache-paths, prefixed with install-cache-v1-<runner os>-. Change it whenever
+                    the downloaded files change, e.g. with the dependency's version.
+                type: string
+                required: false
+                default: ''
             enable-corepack:
                 type: boolean
                 required: false
                 default: true
             package-manager:
                 description: >-
-                    JS package manager driving pnpm provisioning and, in the jobs
+                    JS package manager driving pnpm and bun provisioning and, in the jobs
                     that configure one, actions/setup-node's dependency cache.
                     Leave empty to auto-detect at the repository root, in order: an
                     explicit value here, then package.json's
                     devEngines.packageManager / packageManager field (needs jq on
                     the runner), then exactly one root lockfile (yarn.lock,
-                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json). No
+                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json, bun.lock / bun.lockb). No
                     match, an ambiguous
                     match, or an unsupported value fails the job. install-command
                     must match the resolved manager (e.g. pnpm install
                     --frozen-lockfile). Resolving to pnpm additionally requires a
                     pnpm version declared in package.json (packageManager or
                     devEngines.packageManager) because pnpm/action-setup reads it
-                    from there; the corepack step is then skipped.
+                    from there; the corepack step is then skipped. Resolving to bun sets up the bun version package.json declares, and also skips corepack.
                 type: string
                 required: false
                 default: ''
@@ -240,6 +257,17 @@ on:
                 type: boolean
                 required: false
                 default: true
+            ios-background-modes:
+                description: >-
+                    Whitespace- or comma-separated UIBackgroundModes the iOS app may ship,
+                    e.g. "processing remote-notification", or the literal none when the
+                    app must declare no background modes. After eas build, the built
+                    .ipa's Info.plist is read and the job fails when its UIBackgroundModes
+                    differ from this set, before anything is uploaded or submitted. Empty
+                    (the default) skips the check.
+                type: string
+                required: false
+                default: ''
             android-lint-gate-gradle-cache:
                 description: >-
                     Restore and save the Gradle User Home (caches + wrapper) in the
@@ -703,15 +731,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -734,9 +762,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -752,8 +780,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -769,6 +803,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -782,10 +817,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.targets.outputs.install == 'true' && steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.targets.outputs.install == 'true' && steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               if: steps.targets.outputs.install == 'true'
@@ -794,7 +840,7 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: steps.targets.outputs.install == 'true' && inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: steps.targets.outputs.install == 'true' && inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
@@ -805,12 +851,29 @@ jobs:
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
+            - name: Restore install cache
+              if: steps.targets.outputs.install == 'true'
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               if: steps.targets.outputs.install == 'true'
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ inputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: steps.targets.outputs.install == 'true' && github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Save package manager cache
               if: steps.targets.outputs.install == 'true' && github.event_name != 'pull_request' && steps.pm-cache.outputs.cache-hit != 'true'
@@ -1010,13 +1073,14 @@ jobs:
                   } >> "$GITHUB_STEP_SUMMARY"
 
     ios-publish:
-        name: iOS build and publish (${{ matrix.target.name }})
+        name: iOS build and publish
         needs: [plan]
         if: needs.plan.outputs.decision == 'native' && needs.plan.outputs.has-ios == 'true'
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan.outputs.ios-targets) }}
+                name: ${{ fromJSON(needs.plan.outputs.ios-targets).*.name }}
+                include: ${{ fromJSON(needs.plan.outputs.ios-targets) }}
         permissions:
             contents: read
         runs-on: ${{ fromJSON(inputs.ios-runner-labels) }}
@@ -1067,8 +1131,8 @@ jobs:
             - name: Apply eas.json build profile env
               shell: bash
               env:
-                  PROFILE_ENV: ${{ matrix.target.envLines }}
-                  BUILD_PROFILE: ${{ matrix.target.buildProfile }}
+                  PROFILE_ENV: ${{ matrix.envLines }}
+                  BUILD_PROFILE: ${{ matrix.buildProfile }}
                   PUBLISH_ENV: ${{ inputs.publish-env }}
               run: |
                   set -euo pipefail
@@ -1168,15 +1232,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -1199,9 +1263,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -1217,8 +1281,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -1234,6 +1304,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -1247,10 +1318,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -1258,7 +1340,7 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
@@ -1268,11 +1350,27 @@ jobs:
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ inputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Save package manager cache
               if: github.event_name != 'pull_request' && steps.pm-cache.outputs.cache-hit != 'true'
@@ -1326,7 +1424,7 @@ jobs:
               shell: bash
               env:
                   EAS_CLI_VERSION: ${{ inputs.eas-cli-version }}
-                  BUILD_PROFILE: ${{ matrix.target.buildProfile }}
+                  BUILD_PROFILE: ${{ matrix.buildProfile }}
                   EXPO_ASC_API_KEY_PATH: ${{ steps.asc-key.outputs.key-path }}
                   EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
                   EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -1342,10 +1440,70 @@ jobs:
                     --output "$output_path" 2>&1 | LC_ALL=C sed -E 's#[A-Za-z0-9+/=]{128,}#[REDACTED encoded build payload]#g'
                   echo "artifact-path=$output_path" >> "$GITHUB_OUTPUT"
 
+            - name: Check iOS background modes
+              if: inputs.ios-background-modes != ''
+              shell: bash
+              env:
+                  ALLOWED_MODES: ${{ inputs.ios-background-modes }}
+                  ARTIFACT_PATH: ${{ steps.build.outputs.artifact-path }}
+              run: |
+                  set -euo pipefail
+                  if ! command -v python3 >/dev/null 2>&1; then
+                    echo "::error::python3 is required to read the built Info.plist but was not found on PATH."
+                    exit 1
+                  fi
+                  extract_dir="$(mktemp -d "$RUNNER_TEMP/ios-background-modes-XXXXXX")"
+                  trap 'rm -rf "$extract_dir"' EXIT
+                  if ! unzip -q "$ARTIFACT_PATH" 'Payload/*.app/Info.plist' -d "$extract_dir"; then
+                    echo "::error::Could not extract Payload/*.app/Info.plist from $ARTIFACT_PATH."
+                    exit 1
+                  fi
+                  plists=("$extract_dir"/Payload/*.app/Info.plist)
+                  if [ "${#plists[@]}" -ne 1 ] || [ ! -f "${plists[0]}" ]; then
+                    echo "::error::Expected exactly one Payload/*.app/Info.plist in $ARTIFACT_PATH, found ${#plists[@]}."
+                    exit 1
+                  fi
+                  python3 -I -c '
+                  import plistlib
+                  import re
+                  import sys
+
+                  path, declared = sys.argv[1], sys.argv[2]
+                  tokens = [token for token in re.split(r"[\s,]+", declared) if token]
+                  if not tokens or ("none" in tokens and len(tokens) > 1):
+                      print("::error::ios-background-modes must list the allowed modes, or be exactly none; it cannot combine none with modes or list no modes.")
+                      sys.exit(1)
+                  allowed = set() if tokens == ["none"] else set(tokens)
+                  try:
+                      with open(path, "rb") as handle:
+                          info = plistlib.load(handle)
+                  except Exception as error:
+                      print(f"::error::Could not parse the built Info.plist: {error}")
+                      sys.exit(1)
+                  modes = info.get("UIBackgroundModes", []) if isinstance(info, dict) else None
+                  if not isinstance(modes, list):
+                      print(f"::error::UIBackgroundModes in the built Info.plist must be an array, found {modes!r}.")
+                      sys.exit(1)
+                  for mode in modes:
+                      if not isinstance(mode, str) or not mode or re.search(r"\s", mode):
+                          print(f"::error::UIBackgroundModes in the built Info.plist holds an invalid entry {mode!r}.")
+                          sys.exit(1)
+                  actual = set(modes)
+                  extra = " ".join(sorted(actual - allowed))
+                  missing = " ".join(sorted(allowed - actual))
+                  if extra:
+                      print(f"::error::The built app declares UIBackgroundModes that ios-background-modes does not allow: {extra}. Each background mode needs a user-facing feature App Review can see (Guideline 2.5.4); allow it only if the app has one, otherwise remove it, typically from a config plugin option that added it.")
+                  if missing:
+                      print(f"::error::The built app lacks UIBackgroundModes that ios-background-modes declares: {missing}. Remove them from ios-background-modes or restore them in the app config.")
+                  if extra or missing:
+                      sys.exit(1)
+                  print("UIBackgroundModes match the declared set: " + (" ".join(sorted(actual)) or "none") + ".")
+                  ' "${plists[0]}" "$ALLOWED_MODES"
+
             - name: Upload iOS build artifact
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: ios-publish-build${{ matrix.target.artifactSuffix }}
+                  name: ios-publish-build${{ matrix.artifactSuffix }}
                   path: ${{ steps.build.outputs.artifact-path }}
                   retention-days: 14
 
@@ -1355,7 +1513,7 @@ jobs:
               shell: bash
               env:
                   EAS_CLI_VERSION: ${{ inputs.eas-cli-version }}
-                  SUBMIT_PROFILE: ${{ matrix.target.submitProfile }}
+                  SUBMIT_PROFILE: ${{ matrix.submitProfile }}
                   ARTIFACT_PATH: ${{ steps.build.outputs.artifact-path }}
                   EXPO_ASC_API_KEY_PATH: ${{ steps.asc-key.outputs.key-path }}
                   EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -1378,10 +1536,10 @@ jobs:
             - name: Record the submitted target
               shell: bash
               env:
-                  TARGET_NAME: ${{ matrix.target.name }}
-                  TARGET_PLATFORM: ${{ matrix.target.platform }}
-                  BUILD_PROFILE: ${{ matrix.target.buildProfile }}
-                  SUBMIT_PROFILE: ${{ matrix.target.submitProfile }}
+                  TARGET_NAME: ${{ matrix.name }}
+                  TARGET_PLATFORM: ${{ matrix.platform }}
+                  BUILD_PROFILE: ${{ matrix.buildProfile }}
+                  SUBMIT_PROFILE: ${{ matrix.submitProfile }}
                   FINGERPRINTS: ${{ needs.plan.outputs.fingerprints }}
                   RECORD: ${{ needs.plan.outputs.record }}
                   SUBMISSION_URL: ${{ steps.submit.outputs.submission-url }}
@@ -1411,8 +1569,8 @@ jobs:
             - name: Upload the submitted-target marker
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: ${{ needs.plan.outputs.marker-prefix }}${{ matrix.target.name }}
-                  path: ${{ runner.temp }}/store-submitted/${{ matrix.target.name }}.json
+                  name: ${{ needs.plan.outputs.marker-prefix }}${{ matrix.name }}
+                  path: ${{ runner.temp }}/store-submitted/${{ matrix.name }}.json
                   retention-days: 14
                   overwrite: true
                   if-no-files-found: error
@@ -1437,13 +1595,14 @@ jobs:
                   fi
 
     android-lint-gate:
-        name: Android release lint (Play policy gate, ${{ matrix.target.name }})
+        name: Android release lint (Play policy gate)
         needs: [plan]
         if: inputs.android-lint-gate && needs.plan.outputs.decision == 'native' && needs.plan.outputs.has-android == 'true'
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan.outputs.android-targets) }}
+                name: ${{ fromJSON(needs.plan.outputs.android-targets).*.name }}
+                include: ${{ fromJSON(needs.plan.outputs.android-targets) }}
         permissions:
             contents: read
         runs-on: ${{ fromJSON(inputs.lint-runner-labels) }}
@@ -1464,8 +1623,8 @@ jobs:
             - name: Apply eas.json build profile env
               shell: bash
               env:
-                  PROFILE_ENV: ${{ matrix.target.envLines }}
-                  BUILD_PROFILE: ${{ matrix.target.buildProfile }}
+                  PROFILE_ENV: ${{ matrix.envLines }}
+                  BUILD_PROFILE: ${{ matrix.buildProfile }}
                   PUBLISH_ENV: ${{ inputs.publish-env }}
               run: |
                   set -euo pipefail
@@ -1550,15 +1709,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -1581,9 +1740,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -1599,8 +1758,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -1616,6 +1781,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -1629,10 +1795,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -1640,7 +1817,7 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
@@ -1650,11 +1827,27 @@ jobs:
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ inputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Save package manager cache
               if: github.event_name != 'pull_request' && steps.pm-cache.outputs.cache-hit != 'true'
@@ -1676,7 +1869,7 @@ jobs:
               working-directory: ${{ inputs.app-dir }}
               shell: bash
               env:
-                  EAS_BUILD_PROFILE: ${{ matrix.target.buildProfile }}
+                  EAS_BUILD_PROFILE: ${{ matrix.buildProfile }}
               run: npx --yes expo prebuild --platform android --no-install --clean
 
             - name: Restore Gradle User Home cache keyed on the generated build files
@@ -1739,7 +1932,7 @@ jobs:
               if: failure()
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: android-lint-gate-reports${{ matrix.target.artifactSuffix }}-attempt-${{ github.run_attempt }}
+                  name: android-lint-gate-reports${{ matrix.artifactSuffix }}-attempt-${{ github.run_attempt }}
                   path: |
                       ${{ inputs.app-dir }}/android/**/build/reports/lint-results-*.html
                       ${{ inputs.app-dir }}/android/**/build/reports/lint-results-*.xml
@@ -1747,13 +1940,14 @@ jobs:
                   if-no-files-found: ignore
 
     android-publish:
-        name: Android build and publish (${{ matrix.target.name }})
+        name: Android build and publish
         needs: [plan, android-lint-gate]
         if: "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.decision == 'native' && needs.plan.outputs.has-android == 'true' && (needs.android-lint-gate.result == 'success' || needs.android-lint-gate.result == 'skipped')"
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan.outputs.android-targets) }}
+                name: ${{ fromJSON(needs.plan.outputs.android-targets).*.name }}
+                include: ${{ fromJSON(needs.plan.outputs.android-targets) }}
         permissions:
             contents: read
         runs-on: ${{ fromJSON(inputs.android-runner-labels) }}
@@ -1800,8 +1994,8 @@ jobs:
             - name: Apply eas.json build profile env
               shell: bash
               env:
-                  PROFILE_ENV: ${{ matrix.target.envLines }}
-                  BUILD_PROFILE: ${{ matrix.target.buildProfile }}
+                  PROFILE_ENV: ${{ matrix.envLines }}
+                  BUILD_PROFILE: ${{ matrix.buildProfile }}
                   PUBLISH_ENV: ${{ inputs.publish-env }}
               run: |
                   set -euo pipefail
@@ -1901,15 +2095,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -1932,9 +2126,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -1950,8 +2144,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -1967,6 +2167,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -1980,10 +2181,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -1991,7 +2203,7 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
@@ -2001,11 +2213,27 @@ jobs:
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ inputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Save package manager cache
               if: github.event_name != 'pull_request' && steps.pm-cache.outputs.cache-hit != 'true'
@@ -2181,7 +2409,7 @@ jobs:
               shell: bash
               env:
                   EAS_CLI_VERSION: ${{ inputs.eas-cli-version }}
-                  BUILD_PROFILE: ${{ matrix.target.buildProfile }}
+                  BUILD_PROFILE: ${{ matrix.buildProfile }}
               run: |
                   set -euo pipefail
                   output_path="$RUNNER_TEMP/android-publish/app.aab"
@@ -2213,7 +2441,7 @@ jobs:
             - name: Upload Android build artifact
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: android-publish-build${{ matrix.target.artifactSuffix }}
+                  name: android-publish-build${{ matrix.artifactSuffix }}
                   path: ${{ steps.build.outputs.artifact-path }}
                   retention-days: 14
 
@@ -2244,7 +2472,7 @@ jobs:
               shell: bash
               env:
                   EAS_CLI_VERSION: ${{ inputs.eas-cli-version }}
-                  SUBMIT_PROFILE: ${{ matrix.target.submitProfile }}
+                  SUBMIT_PROFILE: ${{ matrix.submitProfile }}
                   ARTIFACT_PATH: ${{ steps.build.outputs.artifact-path }}
                   # Exposed for eas.json submit profiles / fastlane hooks that read a service
                   # account key from disk; the exact eas.json wiring is consumer-owned.
@@ -2267,10 +2495,10 @@ jobs:
             - name: Record the submitted target
               shell: bash
               env:
-                  TARGET_NAME: ${{ matrix.target.name }}
-                  TARGET_PLATFORM: ${{ matrix.target.platform }}
-                  BUILD_PROFILE: ${{ matrix.target.buildProfile }}
-                  SUBMIT_PROFILE: ${{ matrix.target.submitProfile }}
+                  TARGET_NAME: ${{ matrix.name }}
+                  TARGET_PLATFORM: ${{ matrix.platform }}
+                  BUILD_PROFILE: ${{ matrix.buildProfile }}
+                  SUBMIT_PROFILE: ${{ matrix.submitProfile }}
                   FINGERPRINTS: ${{ needs.plan.outputs.fingerprints }}
                   RECORD: ${{ needs.plan.outputs.record }}
                   SUBMISSION_URL: ${{ steps.submit.outputs.submission-url }}
@@ -2300,8 +2528,8 @@ jobs:
             - name: Upload the submitted-target marker
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: ${{ needs.plan.outputs.marker-prefix }}${{ matrix.target.name }}
-                  path: ${{ runner.temp }}/store-submitted/${{ matrix.target.name }}.json
+                  name: ${{ needs.plan.outputs.marker-prefix }}${{ matrix.name }}
+                  path: ${{ runner.temp }}/store-submitted/${{ matrix.name }}.json
                   retention-days: 14
                   overwrite: true
                   if-no-files-found: error

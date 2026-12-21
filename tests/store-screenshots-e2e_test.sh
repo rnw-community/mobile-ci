@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # the expected values are literal ${{ }} expressions.
-# store-screenshots' iOS capture: a consumer's tester-army e2e project captures
-# the iOS cells from a Linux runner against simlock. The manifest validation
+# store-screenshots' simlock capture: a consumer's tester-army e2e project captures
+# the iOS or Android cells from a Linux runner against simlock. The manifest validation
 # must refuse what the capture would silently drop (flow scenes, a seed hook,
 # Android in the same call, landscape), the plan must hold exactly the cells, at
-# raw/ios/<slug>/<locale>/<appearance>/<scene>.png paths, and neither an exit
+# raw/<platform>/<slug>/<locale>/<appearance>/<scene>.png paths, and neither an exit
 # code nor a report may stand in for a PNG that was never written.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ validate() {
     run_step "$dir" CAPTURE_MANIFEST="$IOS_MANIFEST" CAPTURE_SCENES="$E2E_SCENES" \
         SEED_COMMAND= SETTLE_SECONDS=3 \
         IOS_TARGET='{"name":"app","appDir":"apps/mobile","workspace":"App.xcworkspace","scheme":"App","appId":"com.example.app"}' \
-        ANDROID_TARGET= E2E_DIR=e2e SIMLOCK_URL=http://farm.invalid HAS_SIMLOCK_TOKEN=true "$@"
+        ANDROID_TARGET= ANDROID_DRIVER=avd E2E_DIR=e2e SIMLOCK_URL=http://farm.invalid HAS_SIMLOCK_TOKEN=true "$@"
 }
 
 case_start 'a valid e2e call passes validation'
@@ -46,7 +46,7 @@ fi
 
 case_start 'e2e refuses a seed-command it has no host to run on'
 validate SEED_COMMAND='bash seed.sh'
-if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" 'seed-command is set but the capture has iOS entries' 'error'; then
+if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" 'seed-command is set but the capture uses simlock' 'error'; then
     pass_case
 fi
 
@@ -62,7 +62,7 @@ if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")
     pass_case
 fi
 
-case_start 'Android alone needs no e2e project, and refuses a test scene it would never capture'
+case_start 'Direct Android capture needs no e2e project, and refuses a test scene it would never capture'
 PIXEL='[{"platform":"android","device":"Pixel","locales":["en"],"appearances":["light"],"width":1080,"height":2400,"density":420}]'
 ANDROID='{"name":"app","appDir":"apps/mobile","appId":"com.example.app"}'
 validate CAPTURE_MANIFEST="$PIXEL" ANDROID_TARGET="$ANDROID" IOS_TARGET= E2E_DIR= SIMLOCK_URL= HAS_SIMLOCK_TOKEN=false SEED_COMMAND='bash seed.sh' \
@@ -75,6 +75,21 @@ if assert_equals 0 "$android_alone" "android alone ($android_alone_log)" \
     && assert_contains "$(cat "$dir/log")" "declare an e2e 'test'" 'error'; then
     pass_case
 fi
+
+case_start 'Android on simlock accepts test scenes and requires the farm inputs'
+validate CAPTURE_MANIFEST="$PIXEL" ANDROID_TARGET="$ANDROID" IOS_TARGET= ANDROID_DRIVER=simlock
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals true "$(step_output "$dir" has-android)" 'has-android'; then
+    pass_case
+fi
+
+for pair in 'E2E_DIR=|needs e2e-dir' 'SIMLOCK_URL=|needs simlock-url' 'HAS_SIMLOCK_TOKEN=false|needs the simlock-token secret' 'SEED_COMMAND=seed|seed-command is set'; do
+    case_start "Android on simlock rejects ${pair%%|*}"
+    validate CAPTURE_MANIFEST="$PIXEL" ANDROID_TARGET="$ANDROID" IOS_TARGET= ANDROID_DRIVER=simlock "${pair%%|*}"
+    if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" "${pair#*|}" 'error'; then
+        pass_case
+    fi
+done
 
 case_start 'a scene with both a test and a deep link is invalid'
 validate CAPTURE_SCENES='[{"name":"x","test":"x","deepLink":"app://"}]'
@@ -99,7 +114,7 @@ fi
 plan() {
     dir="$(new_workflow_workspace "$WORKFLOW" capture-ios 'Plan the e2e capture cells')"
     mkdir -p "$dir/runner-temp"
-    run_step "$dir" CAPTURE_SCENES="$E2E_SCENES" DEVICE='iPhone 17 Pro Max' LOCALES='["en","de"]' \
+    run_step "$dir" PLATFORM=ios CAPTURE_SCENES="$E2E_SCENES" DEVICE='iPhone 17 Pro Max' LOCALES='["en","de"]' \
         APPEARANCES='["light","dark"]' SETTLE_SECONDS=4 OUTPUT_DIR="$dir/work/out" "$@"
 }
 
@@ -126,6 +141,19 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     pass_case
 fi
 
+case_start 'the Android plan keeps the android scenes at the raw/android layout the direct capture writes'
+dir="$(new_workflow_workspace "$WORKFLOW" capture-android-e2e 'Plan the e2e capture cells')"
+run_step "$dir" PLATFORM=android \
+    CAPTURE_SCENES='[{"name":"a","test":"a"},{"name":"b","test":"b","platforms":["ios"]},{"name":"c","deepLink":"app://c","readySelector":{"id":"C"},"platforms":["android"]}]' \
+    DEVICE='Tablet 10' LOCALES='["en","uk"]' APPEARANCES='["dark"]' SETTLE_SECONDS=4 OUTPUT_DIR="$dir/work/out"
+plan_file="$(step_output "$dir" plan)"
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 'tablet-10' "$(step_output "$dir" device-slug)" 'slug' \
+    && assert_equals 'a c a c' "$(jq -r 'map(.scene) | join(" ")' "$plan_file")" 'scenes' \
+    && assert_equals "$dir/work/out/raw/android/tablet-10/uk/dark/c.png" "$(jq -r '.[3].path' "$plan_file")" 'path'; then
+    pass_case
+fi
+
 case_start 'a plan the filters left empty fails closed'
 plan CAPTURE_SCENES='[{"name":"a","test":"a","locales":["fr"]}]'
 if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" 'No capture cell' 'error'; then
@@ -136,7 +164,7 @@ case_start 'stale captures from an earlier run are cleared'
 dir="$(new_workflow_workspace "$WORKFLOW" capture-ios 'Plan the e2e capture cells')"
 mkdir -p "$dir/runner-temp" "$dir/work/out/raw/ios/iphone-17-pro-max/en/light"
 printf 'old' > "$dir/work/out/raw/ios/iphone-17-pro-max/en/light/old.png"
-run_step "$dir" CAPTURE_SCENES="$E2E_SCENES" DEVICE='iPhone 17 Pro Max' LOCALES='["en"]' \
+run_step "$dir" PLATFORM=ios CAPTURE_SCENES="$E2E_SCENES" DEVICE='iPhone 17 Pro Max' LOCALES='["en"]' \
     APPEARANCES='["light"]' SETTLE_SECONDS=4 OUTPUT_DIR="$dir/work/out"
 if assert_equals 0 "$STEP_STATUS" 'status' \
     && assert_equals no "$([ -e "$dir/work/out/raw/ios/iphone-17-pro-max/en/light/old.png" ] && echo yes || echo no)" 'stale capture'; then
@@ -152,7 +180,7 @@ capture() {
     dir="$(new_workflow_workspace "$WORKFLOW" capture-ios 'Run the e2e capture')"
     mkdir -p "$dir/work/Base.app"
     stub "$dir" curl 'exit 7'
-    run_step "$dir" E2E_COMMAND="$1" E2E_APP_PATH="$dir/work/Base.app" E2E_APP_ID=com.example.app E2E_TARGET=app \
+    run_step "$dir" E2E_COMMAND="$1" E2E_PLATFORM=ios E2E_APP_PATH="$dir/work/Base.app" E2E_APP_ID=com.example.app E2E_TARGET=app \
         E2E_WORKERS=2 E2E_RETRIES=0 E2E_SESSION=s SCREENSHOT_PLAN=plan.json SCREENSHOT_DEVICE=d \
         SCREENSHOT_DEVICE_SLUG=d SCREENSHOT_STATUS_BAR=override SIMLOCK_URL=http://farm.invalid SIMLOCK_TOKEN=t
 }
@@ -181,6 +209,43 @@ fi
 case_start 'a failing command keeps its exit status'
 capture 'exit 3'
 if assert_equals 3 "$STEP_STATUS" 'status'; then
+    pass_case
+fi
+
+# capture_android <app file> [farm status] - the Android run step against a farm reporting, by default, 1 free emulator
+# and 3 free simulators.
+capture_android() {
+    dir="$(new_workflow_workspace "$WORKFLOW" capture-android-e2e 'Run the e2e capture')"
+    printf 'apk' > "$dir/work/app-release.apk"
+    farm='{"capacity":{"ios":{"limit":3,"used":0},"android":{"limit":2,"used":1}}}'
+    printf '%s' "${2:-$farm}" > "$dir/farm.json"
+    # shellcheck disable=SC2016 # expanded when the stub runs.
+    stub "$dir" curl 'cat "$(dirname "$0")/../farm.json"'
+    run_step "$dir" E2E_COMMAND="printf '%s %s' \"\$E2E_PLATFORM\" \"\$E2E_WORKERS\" > seen && mkdir -p .e2e && printf '%s' '$(report passed 2 0)' > .e2e/report.json" \
+        E2E_PLATFORM=android E2E_APP_PATH="$dir/work/$1" E2E_APP_ID=com.example.app E2E_TARGET=app \
+        E2E_WORKERS=4 E2E_RETRIES=0 E2E_SESSION=s SCREENSHOT_PLAN=plan.json SCREENSHOT_DEVICE=Phone \
+        SCREENSHOT_DEVICE_SLUG=phone SCREENSHOT_STATUS_BAR=override SCREENSHOT_WIDTH=1080 SCREENSHOT_HEIGHT=2100 \
+        SCREENSHOT_DENSITY=420 SIMLOCK_URL=http://farm.invalid SIMLOCK_TOKEN=t
+}
+
+case_start 'the Android capture runs the .apk on the farm'"'"'s free Android capacity'
+capture_android app-release.apk
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 'android 1' "$(cat "$dir/work/seen")" 'platform and workers' \
+    && assert_contains "$(cat "$dir/log")" '1 free android devices' 'notice'; then
+    pass_case
+fi
+
+case_start 'the farm-wide device cap bounds the Android capture below its free Android slots'
+capture_android app-release.apk '{"capacity":{"ios":{"limit":3,"used":3,"warm":1},"android":{"limit":4,"used":0},"global":{"maxRunning":3,"running":2,"reserved":1,"warm":1}}}'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 'android 1' "$(cat "$dir/work/seen")" 'platform and workers'; then
+    pass_case
+fi
+
+case_start 'the Android capture fails closed without the .apk'
+capture_android missing.apk
+if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" 'The capture app is not at' 'error'; then
     pass_case
 fi
 
@@ -227,6 +292,39 @@ case_start 'upload and status read the one iOS capture job'
 if assert_contains "$(query 'jobs["upload"]["if"]')" "needs.capture-ios.result" 'upload gate' \
     && assert_equals '${{ needs.capture-ios.result }}' "$(query '[s for s in jobs["status"]["steps"] if s.get("id") == "report"][0]["env"]["CAPTURE_IOS_RESULT"]')" 'status' \
     && assert_contains "$(query 'jobs["status"]["needs"]')" 'capture-ios' 'status needs'; then
+
+    pass_case
+fi
+
+case_start 'only the selected Android capture gates upload and status'
+result="inputs.android-driver == 'simlock' && needs.capture-android-e2e.result || needs.capture-android.result"
+if assert_contains "$(query 'jobs["capture-android"]["if"]')" "inputs.android-driver != 'simlock'" 'direct gate' \
+    && assert_contains "$(query 'jobs["capture-android-e2e"]["if"]')" "inputs.android-driver == 'simlock'" 'farm gate' \
+    && assert_contains "$(query 'jobs["upload"]["if"]')" "$result" 'upload gate' \
+    && assert_contains "$(query 'jobs["upload"]["needs"]')" '"capture-android-e2e"' 'upload needs' \
+    && assert_contains "$(query '[s for s in jobs["upload"]["steps"] if s.get("name") == "Validate required inputs and capture results"][0]["env"]["CAPTURE_ANDROID_RESULT"]')" "$result" 'upload result' \
+    && assert_contains "$(query '[s for s in jobs["status"]["steps"] if s.get("id") == "report"][0]["env"]["CAPTURE_ANDROID_RESULT"]')" "$result" 'status' \
+    && assert_contains "$(query 'jobs["status"]["needs"]')" '"capture-android-e2e"' 'status needs'; then
+    pass_case
+fi
+
+case_start 'the Android e2e capture shares apk and artifact names with direct capture and uses e2e-android-command'
+# shellcheck disable=SC2016
+if assert_equals '[]' "$(query '[p for p in [
+        [s for s in jobs["capture-android-e2e"]["steps"] if "download-artifact" in s.get("uses", "")][0]["with"] != [s for s in jobs["capture-android"]["steps"] if "download-artifact" in s.get("uses", "")][0]["with"] and "download",
+        [s for s in jobs["capture-android-e2e"]["steps"] if s.get("name") == "Run the e2e capture"][0]["env"]["E2E_COMMAND"] != "${{ inputs.e2e-android-command }}" and "command",
+        not [s for s in jobs["capture-android-e2e"]["steps"] if s.get("name") == "Run the e2e capture"][0]["env"]["E2E_APP_PATH"].endswith("/app-release.apk") and "apk",
+        [s["with"]["name"] for s in jobs["capture-android-e2e"]["steps"] if s.get("name", "").startswith("Upload raw screenshots")] != [s["with"]["name"].replace("steps.capture.", "steps.plan.") for s in jobs["capture-android"]["steps"] if s.get("name", "").startswith("Upload raw screenshots")] and "raw artifact",
+        jobs["capture-android-e2e"]["strategy"]["matrix"]["entry"] != "${{ fromJSON(needs.validate-manifest.outputs.android-entries) }}" and "matrix",
+    ] if p]')" 'mismatches'; then
+    pass_case
+fi
+
+case_start 'the iOS and Android e2e capture jobs share one plan, run and check body'
+# shellcheck disable=SC2016
+if assert_equals '[]' "$(query '[n for n in ["Plan the e2e capture cells", "Run the e2e capture", "Check every planned capture was written"]
+        if [s["run"] for s in jobs["capture-ios"]["steps"] if s.get("name") == n] != [s["run"] for s in jobs["capture-android-e2e"]["steps"] if s.get("name") == n]
+        or not [s for s in jobs["capture-ios"]["steps"] if s.get("name") == n]]')" 'diverged steps'; then
     pass_case
 fi
 

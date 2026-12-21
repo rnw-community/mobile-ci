@@ -11,9 +11,13 @@ export type Platform = 'ios' | 'android';
  */
 export const LEASE_ASK_AGAIN = /Invalid daemon response|error code: 524|socket hang up|other side closed|No Android device with serial/i;
 
-/** Errors that mean the farm, not one device, failed (simlock's gateway and agent-device wording): never worth a device swap. */
+/**
+ * Errors that mean the farm, not one device, failed (simlock's gateway and agent-device wording): never worth a device swap.
+ * "No worker in the fleet can currently serve" is the gateway's answer while every worker that could serve is drained,
+ * as during a farm upgrade: a lease request waits it out within the queue deadline.
+ */
 export const FARM_DOWN =
-    /not connected to the gateway|no worker connected|Remote daemon is unavailable|ECONNREFUSED|ETIMEDOUT|fetch failed|error code: 52\d/i;
+    /not connected to the gateway|no worker connected|no worker in the fleet can currently serve|Remote daemon is unavailable|ECONNREFUSED|ETIMEDOUT|fetch failed|error code: 52\d/i;
 
 /** The tunnel answering an upload in place of the farm (a 524 past its 100 s limit): no install was sent, so the upload can be sent again. */
 export const UPLOAD_CUT = /Invalid upload response: error code: 52\d/i;
@@ -42,10 +46,14 @@ export const pause: Pause = (ms, signal) =>
         signal.addEventListener('abort', onAbort, { once: true });
     });
 
+const count = (value: unknown): number => (typeof value === 'number' ? value : 0);
+
 /**
  * The platform's free devices on the farm (`GET /v1/status`: limit minus devices leased, warm
- * ones counting as free), or undefined when the farm does not say. Never throws: an unknown
- * count lets the slot ask for a lease and get the farm's own answer.
+ * ones counting as free), capped by the farm-wide slots the farm admits a lease by (`global`:
+ * `maxRunning` minus running and reserved devices, warm ones counting as free), or
+ * undefined when the farm does not say. Never throws: an unknown count lets the slot ask for a
+ * lease and get the farm's own answer.
  */
 export async function freeDevices(url: string, token: string, platform: Platform, fetchImpl: typeof fetch = fetch): Promise<number | undefined> {
     try {
@@ -56,12 +64,20 @@ export async function freeDevices(url: string, token: string, platform: Platform
         if (!response.ok) {
             return undefined;
         }
-        const body = (await response.json()) as { capacity?: Partial<Record<Platform, { limit?: unknown; used?: unknown; warm?: unknown }>> };
+        const body = (await response.json()) as {
+            capacity?: Partial<Record<Platform, { limit?: unknown; used?: unknown; warm?: unknown }>> & {
+                global?: { maxRunning?: unknown; running?: unknown; reserved?: unknown; warm?: unknown };
+            };
+        };
         const { limit, used = 0, warm = 0 } = body.capacity?.[platform] ?? {};
         if (typeof limit !== 'number' || typeof used !== 'number' || typeof warm !== 'number') {
             return undefined;
         }
-        return limit - (used - warm);
+        const free = limit - (used - warm);
+        const global = body.capacity?.global;
+        return typeof global?.maxRunning === 'number'
+            ? Math.min(free, global.maxRunning - count(global.running) - count(global.reserved) + count(global.warm))
+            : free;
     } catch {
         return undefined;
     }
@@ -85,7 +101,8 @@ export interface QueuedAllocation<L> {
  * `allocate`, queued client-side. A lease request blocks while the farm is full, and through the
  * public Cloudflare tunnel one open past 100 s ends in a 524, so the slot first waits for the farm
  * to report a free device. A request cut off anyway is released by its own id (the farm may still
- * grant it) and asked again, as is one naming an emulator gone from adb. Any other error fails at once; so does the queue deadline and an abort.
+ * grant it) and asked again, as is one naming an emulator gone from adb or one the farm could not serve because its
+ * daemon or worker was briefly down. Any other error fails at once; so does the queue deadline and an abort.
  */
 export async function allocateQueued<L>(queue: QueuedAllocation<L>): Promise<L> {
     const now = queue.now ?? Date.now;
@@ -111,7 +128,7 @@ export async function allocateQueued<L>(queue: QueuedAllocation<L>): Promise<L> 
             return await queue.allocate(leaseId);
         } catch (cause) {
             const message = cause instanceof Error ? cause.message : String(cause);
-            if (!LEASE_ASK_AGAIN.test(message)) {
+            if (!LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
                 throw cause;
             }
             await queue.release(leaseId).catch(() => undefined);

@@ -122,7 +122,7 @@ being cut) that consumers pin to in practice. **No
    (`ios-e2e.yml`, `android-e2e.yml`, `seed-native-cache.yml`,
    `store-screenshots.yml`, `expo-base-plan.yml`, `swift-ios.yml`,
    `expo-ota-preview.yml`, `expo-fingerprint-guard.yml`,
-   `assert-distinct-fingerprints.yml`, `store-release.yml`, and `native-publish.yml` /
+   `assert-distinct-fingerprints.yml`, `eas-channel-cleanup-reusable.yml`, `store-release.yml`, and `native-publish.yml` /
    `native-dev-release.yml` through `apply-secret-env`) **and** the
    composite actions that
    call sibling actions (`expo-native-key/action.yml` → `native-fingerprint`,
@@ -149,6 +149,7 @@ being cut) that consumers pin to in practice. **No
                .github/workflows/assert-distinct-fingerprints.yml \
                .github/workflows/native-publish.yml \
                .github/workflows/native-dev-release.yml \
+               .github/workflows/eas-channel-cleanup-reusable.yml \
                .github/workflows/store-release.yml \
                actions/expo-native-key/action.yml \
                actions/eas-update/action.yml \

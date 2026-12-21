@@ -85,7 +85,7 @@ elif mode == 'native-key':
 
 elif mode == 'capture-steps':
     jobs = load('store-screenshots.yml')['jobs']
-    for job_id in ('capture-ios', 'capture-android'):
+    for job_id in ('capture-ios', 'capture-android', 'capture-android-e2e'):
         applied = [s.get('with') or {} for s in jobs[job_id]['steps'] if str(s.get('uses', '')).startswith(APPLY) and 'e2e-secrets-env' in str(s.get('with'))]
         if len(applied) != 1 or applied[0].get('allow-multiline') is not False:
             problems.append(f'store-screenshots.yml:{job_id}: e2e-secrets-env is not applied once, single-line')

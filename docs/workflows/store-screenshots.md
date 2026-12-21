@@ -3,12 +3,12 @@
 `workflow_call` reusable workflow: fleet-native store screenshot capture for
 **iOS simulators leased from a simlock farm and Android emulators or Redroid
 containers**. Scenes come from a `capture-scenes` JSON manifest shared across
-every device entry. iOS cells are captured by your e2e project
-([E2E capture](#e2e-capture)); Android cells over adb from a deep link
-(app force-stopped → optional `seed-command` → launch → settle → OS screenshot).
+every device entry. Your [e2e project](#e2e-capture) captures iOS cells and,
+with `android-driver: simlock`, Android cells. The `avd` and `redroid` drivers
+capture Android deep links over adb.
 One call captures one platform: an iOS and an Android manifest are two calls.
 
-Nine jobs: **validate-manifest** (hosted `ubuntu-latest`; loads and resolves
+Ten jobs: **validate-manifest** (hosted `ubuntu-latest`; loads and resolves
 the optional [config file](#config-file) — including `build-strategy` — then
 fails closed on a malformed `capture-manifest`/`capture-scenes` or any
 target cross-check; every downstream job reads its resolved values from
@@ -28,7 +28,8 @@ iOS manifest entry — download the built `.app`, run your e2e project against
 simulators of that device leased from simlock, one PNG per
 `locales x appearances x scenes` cell, optional `post-capture-command`, upload
 `raw-screenshots-ios-<device-slug>`) and
-**capture-android** (one job per Android entry —
+**capture-android-e2e** (one job per Android entry on simlock) or
+**capture-android** (one job per direct Android entry —
 [`redroid-container`](../../actions/redroid-container/README.md) start, or
 [`android-emulator`](../../actions/android-emulator/README.md) start with
 `android-driver: avd` →
@@ -53,15 +54,42 @@ The normal outcome of a run is that **no build slot is taken at all**: the
 plan job repacks a published base on Linux and the capture jobs install what
 it uploaded. See [Build strategy](#build-strategy) below.
 
+## call-scope
+
+When a brand × platform matrix calls this workflow several times in one run,
+pass a distinct, non-empty `call-scope` for each call, for example
+`${{ matrix.brand }}-${{ matrix.platform }}`. Letters, digits, `.`, `_` and
+single `-` between them are accepted; invalid values fail before planning.
+This is a caller input only, not a `config-path` key.
+
+The same convention as `ios-e2e.yml` and `android-e2e.yml` inserts
+`-<call-scope>-` into app, plan, raw capture and e2e report artifact names.
+For `call-scope: brand-a`, a raw iOS artifact is
+`raw-screenshots-brand-a--ios-<device-slug>`; the upload job merges only
+`raw-screenshots-brand-a--*`. Both direct and e2e captures use this scope,
+as do per-run concurrency groups, e2e sessions, Redroid containers and
+summary headings. Native-key publication locks remain shared across calls
+so two builds cannot publish the same base concurrently.
+
+The default empty scope preserves existing artifact names, download patterns,
+concurrency groups and summaries byte for byte. Screenshot paths inside the
+artifacts are unchanged. Every call sharing a run must opt into a distinct
+scope; leaving one unscoped retains its broad legacy download pattern.
+
 ## capture-manifest
 
-One capture job per entry. `platform` defaults to `"ios"` (v1.5.x manifests
-keep working unchanged).
+One capture job per entry. `platform` defaults to `"ios"`. Use a separate
+manifest for each platform.
 
 ```json
 [
   {"platform":"ios","device":"iPhone 17 Pro Max","locales":["en","de"],"appearances":["light","dark"],"orientation":"portrait"},
-  {"platform":"ios","device":"iPad Pro 13-inch (M4)","locales":[{"id":"en"},"de"],"appearances":["light"],"orientation":"landscape"},
+  {"platform":"ios","device":"iPad Pro 13-inch (M4)","locales":["en","de"],"appearances":["light"]}
+]
+```
+
+```json
+[
   {"platform":"android","device":"phone-6.7","width":1080,"height":2340,"density":440,"locales":["en","de"],"appearances":["light","dark"]}
 ]
 ```
@@ -104,7 +132,7 @@ One shared scene list; per-scene filters narrow where each scene runs.
 - `name` — required, `^[A-Za-z0-9_-]+$`, unique; becomes the output path
   segment `raw/<platform>/<device-slug>/<locale>/<appearance>/<name>.png`.
 - Exactly one of `deepLink` (non-empty string) or `test` (an e2e scene name,
-  `^[A-Za-z0-9_.-]+$`, iOS only; see [E2E capture](#e2e-capture)). Any other
+  `^[A-Za-z0-9_.-]+$`, simlock only; see [E2E capture](#e2e-capture)). Any other
   driver, such as a `flow` key, fails closed.
 - `readySelector` — **required on every `deepLink` scene that applies to
   `ios`, rejected on `test` scenes** (a test asserts its own readiness).
@@ -120,10 +148,8 @@ One shared scene list; per-scene filters narrow where each scene runs.
   diagnosed from the pixels that were produced rather than from the log
   alone.
 
-  Android capture does not consume `readySelector` yet, so it is required
-  only of scenes that apply to `ios`; an `android`-only deep-link scene may
-  omit it, and a shared scene's selector is simply ignored on the Android
-  leg.
+  Android-only deep links may omit the selector. Direct capture ignores
+  it. On simlock, the e2e project receives the selector in the plan.
 - Optional `settleSeconds` — integer 0–120, overriding the workflow-level
   `settle-seconds` for deep-link scenes.
 - Optional `platforms` — non-empty subset of `["ios","android"]`; default
@@ -134,7 +160,7 @@ One shared scene list; per-scene filters narrow where each scene runs.
 
 ## Seed hook contract
 
-`seed-command` (Android only; an iOS capture seeds from its e2e project and
+`seed-command` (direct Android only; a simlock capture seeds from its e2e project and
 fails closed if one is set) runs once per `locale x appearance x scene` cell,
 from the repo root, with the app installed and force-stopped, before the scene's
 launch. A seed failure marks that cell failed closed — no capture, no retry
@@ -178,23 +204,31 @@ values before relying on this.
 
 ## E2E capture
 
-The iOS cells are captured by your
-[tester-army e2e](https://github.com/tester-army/e2e) project: one Linux job per
-`capture-manifest` iOS entry (`capture-ios`) leases simulators of that `device`
-from simlock, the same way
-[ios-e2e.yml's e2e suite](ios-e2e.md#e2e-suite-on-simlock) does. The app is
-built or repacked as usual, and the upload job is unchanged. `e2e-dir`,
-`simlock-url` and the `simlock-token` secret are required with iOS entries.
+iOS captures always run your [tester-army e2e](https://github.com/tester-army/e2e)
+project. For Android, select `android-driver: simlock`. Both require
+`e2e-dir`, `simlock-url` and the `simlock-token` secret. Each manifest entry
+gets one Linux job. `capture-ios` leases simulators matching the requested
+device and `capture-android-e2e` leases emulators from the same farm.
+Both jobs use the app built or repacked by the workflow.
 
 Scenes name what drives them:
 
-- `deepLink` (with its required `readySelector`) — the suite opens the link
+- `deepLink` (with `readySelector` required on iOS) — the suite opens the link
   and waits for the selector, then settles `settleSeconds`.
 - `test` — the name of a scene your e2e project implements (a walk from a
-  freshly launched app to the screen). `test` is refused on an Android capture.
+  freshly launched app to the screen). Direct Android capture rejects `test`.
 
 `seed-command` is refused too: there is no capture host to run it on, so the
-suite seeds each cell itself on the leased simulator.
+suite seeds each cell itself on the leased device.
+
+The Android e2e job ignores `android-capture-runner-labels`
+and the `emulator-*`/`redroid-*` inputs: it runs on `e2e-runner-labels` within
+`android-capture-timeout-minutes`, and the e2e project applies the entry's
+size and density to the emulator it leases. The APK must be built for the
+ABI of the farm's emulators (for example `arm64-v8a` through
+`android-gradle-args: -PreactNativeArchitectures=arm64-v8a`); an APK built only
+for `x86_64`, as a local AVD may use, fails to install on
+every cell.
 
 The job writes a plan, a JSON array with one object per
 locale × appearance × scene cell, filtered by each scene's `platforms`,
@@ -208,24 +242,26 @@ locale × appearance × scene cell, filtered by each scene's `platforms`,
   "path":".../raw/ios/iphone-17-pro-max/en/light/03-analytics.png"}]
 ```
 
-`e2e-command` runs in `e2e-dir` with:
+`e2e-command` (iOS) and `e2e-android-command` (Android) run in `e2e-dir` with:
 
 | Variable | Value |
 | --- | --- |
 | `SCREENSHOT_PLAN` | absolute path of the plan |
-| `SCREENSHOT_DEVICE` / `SCREENSHOT_DEVICE_SLUG` | the entry's `device` (lease that model) and its slug |
+| `SCREENSHOT_DEVICE` / `SCREENSHOT_DEVICE_SLUG` | the entry's `device` (lease that model on iOS; a label on Android) and its slug |
 | `SCREENSHOT_STATUS_BAR` | `override` (9:41, full bars, charged) or `real`, from `status-bar-override` |
-| `E2E_APP_PATH`, `E2E_APP_ID`, `E2E_TARGET` | the `.app`, `ios-target.appId` and `ios-target.name` |
-| `E2E_WORKERS`, `E2E_RETRIES`, `E2E_SESSION` | as in [ios-e2e.yml](ios-e2e.md#e2e-suite-on-simlock) |
+| `SCREENSHOT_WIDTH`, `SCREENSHOT_HEIGHT`, `SCREENSHOT_DENSITY` | Android only: the entry's `width`, `height` and `density`, the size direct capture sets with `wm size` / `wm density` |
+| `E2E_PLATFORM` | `ios` or `android` |
+| `E2E_APP_PATH`, `E2E_APP_ID`, `E2E_TARGET` | the `.app` (iOS) or `app-release.apk` (Android), and that platform's `*-target.appId` and `*-target.name` |
+| `E2E_WORKERS`, `E2E_RETRIES`, `E2E_SESSION` | as in [ios-e2e.yml](ios-e2e.md#e2e-suite-on-simlock); `E2E_WORKERS` is lowered to the farm's free capacity for that platform |
 | `SIMLOCK_URL`, `SIMLOCK_TOKEN` | the farm |
 
 It must write each cell's PNG to its `path` (a recorded clip may sit beside
 it as `<scene>.mp4`). The job fails closed when the command fails, when its
 report (`e2e-dir/.e2e/report.json`) is missing, executed nothing or did not
 pass, and when any planned path holds no PNG. `post-capture-command` then
-runs, and `raw-screenshots-ios-<device-slug>` is uploaded, so `apple-screenshot-slots`, `compose-command` and
+runs, and `raw-screenshots-<platform>-<device-slug>` is uploaded, so `apple-screenshot-slots`, `compose-command` and
 the upload see no difference. The e2e report is uploaded as
-`e2e-screenshots-ios-<device-slug>`, and leases a cancelled run left behind
+`e2e-screenshots-<platform>-<device-slug>`, and leases a cancelled run left behind
 are released from `e2e-dir/.e2e/simlock-leases.json`. As in the e2e job,
 [`@mobile-ci/e2e-simlock`](../../packages/e2e-simlock/README.md) is installed
 into `e2e-dir` from this workflow's tag after `e2e-install-command`, so the
@@ -253,9 +289,9 @@ jobs:
 
 ## Android capture
 
-`android-driver` picks the device the capture job boots; the capture itself
-(`wm size`/`wm density`, per-app locales, demo-mode status bar, the scene
-loop) is identical on both:
+Select `android-driver: simlock` for [E2E capture](#e2e-capture) with a farm
+emulator. For direct deep-link capture over adb, choose one of two local
+drivers. Both set size, density, per-app locales and demo-mode status bars.
 
 - **`redroid`** — a Redroid container via
   [`redroid-container`](../../actions/redroid-container/README.md),
@@ -275,7 +311,7 @@ loop) is identical on both:
   image carries real Google Play Services, which Redroid's stock images do
   not (see the rendering caveat below).
 
-`android-capture-runner-labels` must name a pool for the chosen driver.
+For direct capture, `android-capture-runner-labels` must name a pool for the chosen driver.
 The default is `["self-hosted","trf-linux-amd64-4x8"]`, the x86_64 Linux KVM
 pool, matching the default `avd` driver.
 
@@ -415,7 +451,11 @@ jobs:
         uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.0 # v5.0.0
         with:
             config-path: .github/store-screenshots.config.json
+            e2e-dir: e2e
+            simlock-url: https://simlock.example.com
             build-runner-labels: '["self-hosted","macOS","ARM64","macos-builder"]'
+        secrets:
+            simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
 ```
 
 The file is **one flat JSON object** whose keys are workflow input names
@@ -605,8 +645,7 @@ resolved to before this feature existed.
 
 ### Caller before and after
 
-The caller that carries the config above shrinks from a 49-line `with:`
-block to five lines — only the plan-time runner pools stay:
+The caller keeps the runner pools, e2e project and simlock connection inline.
 
 ```yaml
 # before: 72-line caller, 49 lines of `with:`
@@ -618,24 +657,30 @@ jobs:
                 {"name":"production","appDir":"packages/app","workspace":"suuudokuuu.xcworkspace", ...}
             capture-manifest: >-
                 [ ...40 lines of JSON-in-YAML... ]
-            # ...24 more inputs...
+            e2e-dir: e2e
+            simlock-url: https://simlock.example.com
+            # ...other inputs...
         secrets:
+            simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
             ASC_API_KEY: ${{ secrets.EXPO_IOS_ASC_API_KEY }}
             ASC_KEY_ID: ${{ secrets.EXPO_IOS_ASC_KEY_ID }}
             ASC_ISSUER_ID: ${{ secrets.EXPO_IOS_ASC_ISSUER_ID }}
 ```
 
 ```yaml
-# after: 28-line caller, 5 lines of `with:`
+# after: config file plus runner and simlock inputs
 jobs:
     screenshots:
         uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.0 # v5.0.0
         with:
             config-path: .github/store-screenshots.config.json
+            e2e-dir: e2e
+            simlock-url: https://simlock.example.com
             build-runner-labels: '["self-hosted","macOS","ARM64","macos-builder"]'
             e2e-runner-labels: '["self-hosted","linux-portable-4x8"]'
             upload-runner-labels: '["self-hosted","macOS","ARM64","macos-builder"]'
         secrets:
+            simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
             ASC_API_KEY: ${{ secrets.EXPO_IOS_ASC_API_KEY }}
             ASC_KEY_ID: ${{ secrets.EXPO_IOS_ASC_KEY_ID }}
             ASC_ISSUER_ID: ${{ secrets.EXPO_IOS_ASC_ISSUER_ID }}
@@ -651,37 +696,41 @@ loadable from `config-path`; for those, the declared `default:` in
 
 | Name                          | Required | Default                             | Description |
 | -------------------------------- | -------- | -------------------------------------- | -------------- |
+| `call-scope` | no | `''` | Unique caller-only scope per brand/platform call; scopes artifacts, plans and per-run concurrency. See [call-scope](#call-scope). |
 | `config-path`                      | no       | `''`                                     | Repository-relative path to a JSON config file holding this workflow's app-shaped configuration; see [Config file](#config-file). Empty (the default) changes nothing. |
 | `runner-labels`                    | no       | `["self-hosted","macOS","ARM64"]`         | JSON array of self-hosted runner labels for the iOS build job. |
 | `control-runner-labels` | no | `'["ubuntu-latest"]'` | JSON array of runner labels for the lightweight control jobs (detect/status/collect/validate-manifest/cancel-queued-runs), which need no self-hosted hardware. Set it when the org has no hosted runners, e.g. an ephemeral RunsOn label set; it is passed on to `expo-base-plan.yml` by the workflows that call it. |
 | `runs-on-cache-bypass` | no | `false` | Opt-in. When a job lands on a RunsOn runner started with `extras=s3-cache`, whose cache proxy takes over the Actions results URL and breaks `actions/upload-artifact`/`download-artifact`, run a SHA-pinned `runs-on/action` first (via the [`runs-on-cache-bypass`](../../actions/runs-on-cache-bypass/README.md) action). A logged no-op on every other runner. |
 | `build-runner-labels`               | no       | `''`                                     | JSON array of runner labels for the iOS build job (and the Android build job, unless `android-build-runner-labels` is set). Falls back to `runner-labels`. |
-| `ios-simulator-archs`               | no       | `arm64`                                   | Simulator slice the iOS build produces: `arm64` or `x86_64`, anything else fails closed. Same contract as [`ios-e2e.yml`'s](ios-e2e.md#x86_64-simulator-builds): `x86_64` builds with `EXCLUDED_ARCHS=arm64`, gets its own native key, and the capture job checks the host can run it (natively, or under Rosetta 2) before a simulator boots. |
+| `ios-simulator-archs`               | no       | `arm64`                                   | Simulator slice the iOS build produces: `arm64` or `x86_64`, anything else fails closed. Match the farm and the warm-up. An `x86_64` build has a separate native key. The [iOS e2e workflow](ios-e2e.md#x86_64-simulator-builds) requires `arm64`. |
 | `upload-runner-labels`              | no       | `''`                                     | JSON array of runner labels for the gated upload job. Falls back to `runner-labels`. |
 | `ios-target`                        | when the manifest has iOS entries | `''`   | Single iOS build target JSON object: `{name, appDir, workspace, scheme, appId, prebuildCommand}`. Renamed from `target` in v1.6.0. **cfg** |
 | `android-target`                    | when the manifest has Android entries | `''` | Single Android build target JSON object: `{name, appDir, appId, prebuildCommand}` — the same per-target shape as `android-e2e.yml`'s `targets` entries. **cfg** |
 | `capture-manifest`                  | **yes**, as the input or a `config-path` key | — | JSON array of capture matrix entries, one job per entry; see [capture-manifest](#capture-manifest). Declared `required: false` since v1.11.0 so it can come from `config-path` instead; an empty resolved value still fails closed. **cfg** |
 | `capture-scenes`                    | **yes** | `''`          | JSON array of scenes; see [capture-scenes](#capture-scenes). **cfg** |
-| `seed-command`                      | no       | `''`                                     | Per-cell seed hook, Android only (fails closed with iOS entries); see [Seed hook contract](#seed-hook-contract). **cfg** |
+| `seed-command`                      | no       | `''`                                     | Per-cell seed hook for direct Android capture only; see [Seed hook contract](#seed-hook-contract). **cfg** |
 | `settle-seconds`                    | no       | `3`                                       | Seconds (integer 0–120) between a deep-link launch and its screenshot; per-scene `settleSeconds` overrides it. **cfg** |
 | `status-bar-override`               | no       | `true`                                    | Store-clean status bar (Android SystemUI demo mode; an iOS capture sets its own in the e2e project). Fails closed if it cannot be applied. **cfg** |
 | `apple-screenshot-slots`            | no       | `''`                                     | JSON object `{"<W>x<H>": "<slot-label>"}`; non-empty enables the fail-closed upload-job resolution check. See [apple-screenshot-slots](#apple-screenshot-slots). **cfg** |
-| `e2e-dir` | with `e2e` | `''` | Directory of the e2e project (its `package.json`, lockfile and e2e config), relative to the repository root. |
+| `e2e-dir` | iOS or `android-driver: simlock` | `''` | Directory of the e2e project (its `package.json`, lockfile and e2e config), relative to the repository root. |
 | `e2e-runner-labels` | no | `''` (falls back to `control-runner-labels`) | JSON array of Linux runner labels for the e2e capture job; any runner with Node that reaches `simlock-url`. It hosts one worker per leased device. |
 | `e2e-node-version` | no | `^24.8.0` | Node.js version the e2e capture job runs the e2e project with. |
 | `e2e-install-command` | no | `npm ci --no-audit --no-fund` | Installs the e2e project's dependencies, in `e2e-dir`. |
-| `e2e-command` | no | `npx e2e run --target ios` | Captures one device's cells, in `e2e-dir`. Gets the [capture contract](#e2e-capture); must write every planned PNG and its report under `e2e-dir/.e2e`. |
+| `e2e-command` | no | `npx e2e run --target ios` | Captures one iOS device's cells, in `e2e-dir`. Gets the [capture contract](#e2e-capture); must write every planned PNG and its report under `e2e-dir/.e2e`. |
+| `e2e-android-command` | no | `npx e2e run --target android` | Captures one Android device's cells, in `e2e-dir`, under the same [capture contract](#e2e-capture) plus `SCREENSHOT_WIDTH`/`SCREENSHOT_HEIGHT`/`SCREENSHOT_DENSITY`. |
 | `e2e-workers` | no | `1` | Devices leased and cells captured at once per device entry (`E2E_WORKERS`), lowered to the farm's free capacity when the farm reports it. |
 | `e2e-retries` | no | `1` | Retries per failed cell inside the run (`E2E_RETRIES`). |
-| `simlock-url` | with `e2e` | `''` | Base URL of the simlock gateway the e2e capture leases simulators from (`SIMLOCK_URL`). |
+| `simlock-url` | iOS or `android-driver: simlock` | `''` | Base URL of the simlock gateway the e2e capture leases simulators and emulators from (`SIMLOCK_URL`). |
 | `post-capture-command`              | no       | `''`                                     | Optional consumer-owned command run in each capture job (both platforms) after capture, before upload — e.g. a device-bezel framing script. Runs with `SCREENSHOTS_OUTPUT_DIR` and `DEVICE_SLUG` in its environment. Its failure fails the capture job. |
 | `xcode-version`                     | no       | `26.4.1`                                  | Xcode version string. |
 | `xcode-build`                       | no       | `17E202`                                  | Xcode build number. |
 | `expo-fingerprint-version`          | no       | `0.20.6`                                  | Pinned `@expo/fingerprint` npm version. |
 | `node-version`                      | no       | `22.x`                                    | Node version for `actions/setup-node`. |
 | `install-command`                   | no       | `yarn install --immutable`                | JS dependency install command. **cfg** |
+| `install-cache-paths` | no | `''` | Newline-separated paths or globs, relative to the repository root, that `install-command`'s dependency scripts download outside the package manager's store (e.g. a postinstall fetching native binaries into its own package directory). Restored before the install, saved after it off pull requests on a miss; a failed restore or save never fails the job. Empty turns it off. See [`install-cache`](../../actions/install-cache/README.md). |
+| `install-cache-key` | no | `''` | Key for `install-cache-paths`, prefixed `install-cache-v1-<runner os>-`; set both or neither. Change it whenever the downloaded files change, e.g. with the dependency's version. |
 | `enable-corepack`                   | no       | `true`                                    | Run `corepack enable` before install. Skipped when the resolved package manager is `pnpm` (provisioned by `pnpm/action-setup`). |
-| `package-manager`                   | no       | `''` (auto-detect)                        | Override the JS package manager (`yarn`, `pnpm`, `npm`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm provisioning and, in the jobs that configure one, the package-manager dependency cache (`node-pm-cache`: restored on every event, saved only off pull requests) — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`. See [Package manager](../../README.md#package-manager). |
+| `package-manager`                   | no       | `''` (auto-detect)                        | Override the JS package manager (`yarn`, `pnpm`, `npm`, `bun`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json` / `bun.lock` or `bun.lockb`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm and bun provisioning and, in the jobs that configure one, the package-manager dependency cache (`node-pm-cache`: restored on every event, saved only off pull requests) — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`; resolving to `bun` sets up the bun version `package.json` declares. See [Package manager](../../README.md#package-manager). |
 | `build-command`                     | no       | `''`                                     | Optional workspace JS build command run at repo root before the native build (both build jobs). **cfg** |
 | `rct-use-prebuilt-rncore`           | no       | `false`                                    | Exports `RCT_USE_PREBUILT_RNCORE=1` for the iOS `expo prebuild` step, `pod install`, and the iOS build step when `true`; exports nothing at all otherwise (an empty export reads as *enabled* on the Ruby side). **cfg** |
 | `rct-use-rn-dep`                    | no       | `false`                                    | Exports `RCT_USE_RN_DEP=1` for the iOS `expo prebuild` step, `pod install`, and the iOS build step when `true`; exports nothing at all otherwise (an empty export reads as *enabled* on the Ruby side). **cfg** |
@@ -714,7 +763,7 @@ loadable from `config-path`; for those, the declared `default:` in
 | `android-keystore-key-password`     | no       | `android`                                 | Key password inside `android-keystore-path`. Ignored when that is empty. |
 | `android-build-timeout-minutes`     | no       | `60`                                      | Android build job timeout. |
 | `android-capture-timeout-minutes`   | no       | `90`                                      | Android capture job timeout. |
-| `android-driver`                    | no       | `avd`                                     | Device backend of the Android capture job: `redroid` (a Redroid container, `redroid-*` inputs) or `avd` (Google's emulator through `android-emulator`, `emulator-*` inputs; x86_64 Linux with `/dev/kvm`). Anything else fails the capture job. See [Android capture](#android-capture). |
+| `android-driver`                    | no       | `avd`                                     | Device backend of the Android capture job: `simlock` (e2e project on the farm), `redroid` (a Redroid container, `redroid-*` inputs) or `avd` (Google's emulator through `android-emulator`, `emulator-*` inputs; x86_64 Linux with `/dev/kvm`). Anything else fails the capture job. See [Android capture](#android-capture). |
 | `emulator-api-level`                | no       | `34`                                      | `avd` only. System image API level; must be 33+. |
 | `emulator-target`                   | no       | `google_apis`                             | `avd` only. System image target. |
 | `emulator-arch`                     | no       | `x86_64`                                  | `avd` only. System image architecture. |
@@ -722,7 +771,8 @@ loadable from `config-path`; for those, the declared `default:` in
 | `emulator-ram-size`                 | no       | `''`                                      | `avd` only. Emulator RAM in MB. Empty derives it from the capture runner's cgroup memory limit (256 MB per GiB, clamped 1536–4096; 2048 on a 4 vCPU / 8 GiB container); with no limit detected the profile default applies. |
 | `emulator-heap-size`                | no       | `''`                                      | `avd` only. Android VM heap size in MB. |
 | `emulator-cores`                    | no       | `''`                                      | `avd` only. Emulator CPU cores. Empty derives half the cgroup CPU quota, clamped 2–4. |
-| `emulator-slots-dir`                | no       | `''`                                      | `avd` only. Host directory of fleet-provisioned `slot-*` files capping concurrent emulators per host, shared with `android-e2e.yml`'s input of the same name. Empty takes no slot; a missing or empty directory fails the capture job. |
+| `emulator-options`                  | no       | `-no-snapshot-save -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none` | `avd` only. Emulator command-line options. `swangle_indirect` because `swiftshader_indirect` segfaults qemu on AMD Zen 5 hosts once an app draws. |
+| `emulator-slots-dir`                | no       | `''`                                      | `avd` only. Host directory of fleet-provisioned `slot-*` files capping concurrent emulators per host, used by `android-emulator`. Empty takes no slot; a missing or empty directory fails the capture job. |
 | `emulator-slot-timeout-minutes`     | no       | `60`                                      | `avd` only. Minutes to wait for a free slot; counts against `android-capture-timeout-minutes`. |
 | `redroid-image`                     | no       | `redroid/redroid:15.0.0_64only-latest`    | Redroid image tag, used on a prewarm-manifest miss. Must resolve to API 33+. |
 | `redroid-memory`                    | no       | `3g`                                      | Container memory limit. |
@@ -836,7 +886,7 @@ always()` (or `!cancelled()`) to see a `failed` result:
 | `EAS_EXTRA_ENV`       | no       | Newline-separated `KEY=VALUE` pairs of secret env appended to `$GITHUB_ENV` at the start of the upload job, each value masked before being written - parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md), the same parser as `native-publish.yml`'s `EAS_EXTRA_ENV`. |
 | `build-secrets-env`   | no       | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported after `build-env` in both plan/repack legs and the `build-ios`/`build-android` jobs, parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md). Only a SHA-256 digest enters the native key, never a value, so the warm-up must be passed the same secret. See [ios-e2e.md](ios-e2e.md#secrets). |
 | `e2e-secrets-env` | no | Masked `KEY=VALUE` entries, one line each, exported to the capture jobs' environment. A capture job uploads only screenshots. |
-| `simlock-token` | with iOS entries | simlock agent token (`SIMLOCK_TOKEN`) the e2e capture leases simulators with. Reaches only the e2e capture job's run and lease-release steps. A call that needs it and lacks it fails in `validate-manifest`. |
+| `simlock-token` | iOS or `android-driver: simlock` | simlock agent token (`SIMLOCK_TOKEN`) the e2e capture leases devices with. Reaches only the e2e capture job's run and lease-release steps. A call that needs it and lacks it fails in `validate-manifest`. |
 
 Unlike `native-publish.yml`, none of these secrets are hard-required even
 when `upload-screenshots` is `true` - `upload-command` is entirely
@@ -951,11 +1001,12 @@ jobs:
             actions: read
         uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.0 # v5.0.0
         with:
+            call-scope: brand-a
             ios-target: >-
                 {"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}
             capture-manifest: >-
                 [
-                  {"device":"iPhone 17 Pro Max","locales":["en","de"],"appearances":["light","dark"]},
+                  {"device":"iPhone 17 Pro Max","locales":["en","de"],"appearances":["light","dark"]}
                 ]
             capture-scenes: >-
                 [
@@ -979,6 +1030,7 @@ jobs:
                 extra.apiUrl=https://staging.example.com
                 version=1.2.3
         secrets:
+            simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
             ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
             ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
             ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

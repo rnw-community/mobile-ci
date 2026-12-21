@@ -15,16 +15,45 @@ action does the rest in three modes.
   [`@mobile-ci/e2e-simlock`](../e2e-simlock-install/README.md), then runs
   `command` with the suite's environment.
   - It lowers `workers` to the farm's free devices of the platform (`GET
-    /v1/status`, `capacity.<platform>`), split across `targets`.
+    /v1/status`, `capacity.<platform>`, capped by the farm-wide
+    `capacity.global` slots when the farm reports them), split across `targets`. Fewer free
+    devices than half of what an idle farm would give the run (its `limit`,
+    capped the same way, split across `targets`, up to `workers`) would not finish within the job
+    limit, so the run polls every 30 seconds for up to `capacity-wait-minutes`
+    and then fails with an `Infrastructure failure:` error without starting the
+    suite. A status the farm stops answering during that wait counts as busy. A
+    target an idle farm cannot give a whole device still runs one worker.
+  - The suite leases every worker's device when it starts and keeps that pool for
+    the whole run, so a run started with fewer workers never gains more. With at
+    least half its devices but not all of them free, the run keeps polling for
+    up to `full-capacity-wait-minutes` and starts as soon as all are free; when
+    that wait ends, or the farm stops answering during it, it starts with the
+    devices last reported free and says it waited. Both waits stop at the
+    `job-timeout-minutes` deadline.
+  - With `job-timeout-minutes` set to the job's `timeout-minutes`, a suite still
+    running 5 minutes before it, counted from `job-started-at` (or the start
+    of the step without one), gets
+    `SIGINT` (and `SIGKILL` 2 minutes later), so it writes its partial report
+    when a test had started, and the run fails with an `Infrastructure failure:` error instead of the job
+    ending `cancelled` with no report and no retry. The wait for a busy farm stops
+    at the same deadline, with the same kind of error. It needs the runner's
+    `timeout` command; without one the suite runs with no limit.
   - A run passes only on its `.e2e/report.json`: `status: passed`, at least one
     executed test, none failed, every count a whole number. It clears `.e2e`
     first, so a stale report never counts.
   - A run that tested nothing, or that hit an infrastructure error, fails with an
-    `Infrastructure failure:` error quoting the `ERROR` the run printed, which
+    `Infrastructure failure:` error quoting the `ERROR` the run printed, also
+    written to the step summary, which
     [`rerun-infra-failures`](../rerun-infra-failures/README.md) retries once: no
     valid report, none executed, a run error in the report, or a report with
-    `status: error` or `interrupted`. Configuration errors exit this way too, so
-    they get that one retry.
+    `status: error` or `interrupted`. Other configuration errors exit this way
+    too, so they get that one retry.
+  - A run that wrote no report after `@mobile-ci/e2e-simlock` printed a
+    `simlockDevices:` error (a malformed option, or an agent-device older than
+    the farm accepts), or agent-device's own `RPC protocol is incompatible`,
+    fails with a `Setup failure:` error quoting it instead. A retry cannot
+    change either side's agent-device, so `rerun-infra-failures` does not retry
+    it, and `tolerated` does not pass it.
   - `tolerated` passes the step with a warning only when tests ran and failed. Every
     other failure, including the ones above, still fails.
 - **`release`** (`if: always()`) releases every lease listed in
@@ -51,6 +80,10 @@ stdin, never on its command line.
 | `target` | run | `''` | The target's name (`E2E_TARGET`). |
 | `targets` | run | `'[]'` | JSON array of the call's targets, which split the free devices. |
 | `workers` | validate, run | `'1'` | Devices leased and tests run at once (`E2E_WORKERS`). |
+| `capacity-wait-minutes` | run | `'10'` | How long a run waits for a busy farm to free half the devices an idle farm would give it, before failing as infrastructure. |
+| `full-capacity-wait-minutes` | run | `'5'` | How long a run with at least half its devices free keeps waiting for all of them before it starts with fewer workers; `0` starts at once. |
+| `job-timeout-minutes` | run | `'0'` | The calling job's `timeout-minutes`. The suite is interrupted 5 minutes before it, counted from `job-started-at` (or the start of this step without one), so its partial report is kept and the run fails as infrastructure; `0` sets no limit. |
+| `job-started-at` | run | `''` | Unix time the calling job started, recorded with `date +%s` in its first step; empty counts `job-timeout-minutes` from the start of this step. |
 | `retries` | validate, run | `'1'` | Retries per failed test (`E2E_RETRIES`). |
 | `session` | run | `''` | agent-device session name (`E2E_SESSION`). |
 | `tolerated` | run | `'false'` | `true` when the target tolerates test failures. |

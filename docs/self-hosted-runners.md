@@ -168,7 +168,10 @@ these by exact version *and* build number — it never runs `xcode-select -s`
 globally, and it never installs or switches Xcode itself. It only exports
 `DEVELOPER_DIR` for the current job and hard-asserts that
 `xcodebuild -version` reports exactly the requested `Xcode <version>` /
-`Build version <build>` pair before any build step runs.
+`Build version <build>` pair before any build step runs. An image with a
+single Xcode at another path (for example `/Applications/Xcode.app`) works
+too: when the versioned path is missing, the action asserts the Xcode
+`xcode-select -p` already selects, and fails unless it is the exact pair.
 
 **Why assert the build number, not just the version string.** Apple
 sometimes ships two different builds under what looks like the same
@@ -787,8 +790,9 @@ guarantee):
 
 ### Choosing an Android driver
 
-`store-screenshots.yml`'s `android-driver` input picks which of these two host
-shapes an Android capture needs: `avd` (the default) on the x86_64 KVM pool
+For Android store screenshots on the farm, use `android-driver: simlock`
+with a Linux runner that reaches the gateway. Direct capture needs one of
+two host shapes: `avd` (the default) on the x86_64 KVM pool
 (`["self-hosted","trf-linux-amd64-4x8"]`), or `redroid` on the `linux-aarch64`
 binder/privileged-docker shape, which must also set
 `android-capture-runner-labels` to that pool. A `google_apis` system image carries
@@ -821,7 +825,7 @@ behind a small gate. The runner image is patched so its `ACTIONS_RESULTS_URL`
 points at that gate.
 
 **Nothing in this repository needs to change, and no input turns it on.**
-Every cache this repo uses goes through `actions/cache` (`node-pm-cache`,
+Every cache this repo uses goes through `actions/cache` (`node-pm-cache`, `install-cache`,
 `build-android-app`'s Gradle and Android SDK caches, `native-app-cache`,
 `setup-ccache-ios`, `xcode-cache`, `swift-test`, `e2e-result-cache`), and that is the protocol
 the server speaks. A consumer on such a fleet gets LAN-speed restores
@@ -832,7 +836,7 @@ What a workflow run sees differently:
 - **Pull requests restore, and never save.** The gate refuses every save whose
   runtime token grants write on `refs/pull/N/merge`, so a pull request reads
   what default-branch and other branch runs seeded, and writes nothing.
-  `build-android-app` and `node-pm-cache`'s callers already skip
+  `build-android-app` and the callers of `node-pm-cache` and `install-cache` already skip
   pull-request saves; the save modes of `native-app-cache`,
   `setup-ccache-ios`, `xcode-cache` and `swift-test` do not, and on such a
   fleet the gate refuses them. A refused save, like `actions/setup-node`'s

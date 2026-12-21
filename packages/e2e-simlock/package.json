@@ -17,20 +17,23 @@
     ],
     "peerDependencies": {
         "@e2e-dev/mobile": ">=0.12.5",
-        "agent-device": ">=0.21.35"
+        "agent-device": ">=0.21.40"
     },
     "engines": {
         "node": "^22.22.3 || >=24.8.0"
     },
     "devDependencies": {
         "@e2e-dev/mobile": "0.12.5",
-        "agent-device": "0.21.36",
-        "e2e": "0.22.0",
         "@types/node": "^22.10.0",
+        "agent-device": "0.21.43",
+        "e2e": "0.22.0",
         "typescript": "~5.9.3"
     },
     "scripts": {
         "test": "node --test --test-force-exit test/*.test.ts",
         "typecheck": "tsc -p ."
+    },
+    "overrides": {
+        "agent-device": "$agent-device"
     }
 }

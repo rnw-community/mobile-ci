@@ -41,7 +41,7 @@ on:
                 required: false
                 default: ''
             runner-labels:
-                description: JSON array of self-hosted runner labels for the iOS build/capture jobs.
+                description: JSON array of self-hosted runner labels for the iOS build and upload jobs.
                 type: string
                 required: false
                 default: '["self-hosted","macOS","ARM64"]'
@@ -56,9 +56,8 @@ on:
             ios-simulator-archs:
                 description: >-
                     Architecture of the Simulator `.app` the build produces: `arm64`
-                    (default) or `x86_64`, nothing else. Same contract as
-                    ios-e2e.yml's ios-simulator-archs: `x86_64` gets its own
-                    native key and runs under Rosetta 2 on an arm64 capture host.
+                    (default) or `x86_64`. The latter gets its own native key.
+                    Match the farm's simulator architecture and the warm-up.
                 type: string
                 required: false
                 default: arm64
@@ -124,7 +123,7 @@ on:
                     Optional consumer-owned shell command run once per
                     locale x appearance x scene cell, from the repo root, with the
                     app installed and terminated/force-stopped, before the scene's
-                    launch. Android only; fails closed with iOS entries.
+                    launch. Only for avd or redroid. A simlock capture rejects this hook.
                     See docs/workflows/store-screenshots.md#seed-hook-contract for
                     the environment it runs with.
                 type: string
@@ -163,14 +162,14 @@ on:
                 description: >-
                     Directory, relative to the repository root, holding the e2e
                     project: its package.json, lockfile and e2e config. Required
-                    with iOS entries.
+                    with iOS entries or android-driver simlock.
                 type: string
                 required: false
                 default: ''
             e2e-runner-labels:
                 description: >-
                     JSON array of runner labels for the e2e capture job. It drives
-                    remote simulators, so any Linux runner with Node and network
+                    remote devices, so any Linux runner with Node and network
                     access to simlock-url will do; give it the CPU the e2e-workers
                     need. Empty (default) falls back to control-runner-labels.
                 type: string
@@ -190,7 +189,7 @@ on:
                 default: npm ci --no-audit --no-fund
             e2e-command:
                 description: >-
-                    Command run in e2e-dir to capture one device's cells. It gets
+                    Command run in e2e-dir to capture one iOS device's cells. It gets
                     SCREENSHOT_PLAN, SCREENSHOT_DEVICE, SCREENSHOT_DEVICE_SLUG,
                     SCREENSHOT_STATUS_BAR, E2E_APP_PATH, E2E_APP_ID, E2E_WORKERS,
                     E2E_RETRIES, E2E_SESSION, SIMLOCK_URL and SIMLOCK_TOKEN in its
@@ -199,6 +198,16 @@ on:
                 type: string
                 required: false
                 default: npx e2e run --target ios
+            e2e-android-command:
+                description: >-
+                    Command run in e2e-dir to capture one Android device's cells,
+                    with android-driver simlock. It gets the e2e-command environment
+                    plus E2E_PLATFORM=android, E2E_APP_PATH as the .apk and the
+                    entry's SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT and
+                    SCREENSHOT_DENSITY.
+                type: string
+                required: false
+                default: npx e2e run --target android
             e2e-workers:
                 description: >-
                     Devices leased and cells captured at once per device entry
@@ -215,7 +224,7 @@ on:
             simlock-url:
                 description: >-
                     Base URL of the simlock gateway or worker the e2e capture leases
-                    simulators from (SIMLOCK_URL). Required with iOS entries.
+                    devices from (SIMLOCK_URL). Required with iOS entries or android-driver simlock.
                 type: string
                 required: false
                 default: ''
@@ -253,26 +262,43 @@ on:
                 type: string
                 required: false
                 default: ''
+            install-cache-paths:
+                description: >-
+                    Newline-separated paths or globs, relative to the repository root, that install-command's
+                    dependency scripts download outside the package manager's store (e.g. a postinstall that fetches
+                    native binaries into its own package directory). Restored before install-command, saved after it
+                    off pull requests on a miss; a failed restore or save never fails the job. Set together with
+                    install-cache-key; empty (default) turns the cache off.
+                type: string
+                required: false
+                default: ''
+            install-cache-key:
+                description: >-
+                    Cache key for install-cache-paths, prefixed with install-cache-v1-<runner os>-. Change it whenever
+                    the downloaded files change, e.g. with the dependency's version.
+                type: string
+                required: false
+                default: ''
             enable-corepack:
                 type: boolean
                 required: false
                 default: true
             package-manager:
                 description: >-
-                    JS package manager driving pnpm provisioning and, in the jobs
+                    JS package manager driving pnpm and bun provisioning and, in the jobs
                     that configure one, actions/setup-node's dependency cache.
                     Leave empty to auto-detect at the repository root, in order: an
                     explicit value here, then package.json's
                     devEngines.packageManager / packageManager field (needs jq on
                     the runner), then exactly one root lockfile (yarn.lock,
-                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json). No
+                    pnpm-lock.yaml, package-lock.json / npm-shrinkwrap.json, bun.lock / bun.lockb). No
                     match, an ambiguous
                     match, or an unsupported value fails the job. install-command
                     must match the resolved manager (e.g. pnpm install
                     --frozen-lockfile). Resolving to pnpm additionally requires a
                     pnpm version declared in package.json (packageManager or
                     devEngines.packageManager) because pnpm/action-setup reads it
-                    from there; the corepack step is then skipped.
+                    from there; the corepack step is then skipped. Resolving to bun sets up the bun version package.json declares, and also skips corepack.
                 type: string
                 required: false
                 default: ''
@@ -515,6 +541,8 @@ on:
                     runs Android in a privileged Docker container over
                     binder_linux, configured by redroid-* inputs; select a
                     matching android-capture-runner-labels pool explicitly.
+                    'simlock' runs e2e-android-command on e2e-runner-labels
+                    against emulators leased from the farm.
                     Anything else fails the capture job.
                 type: string
                 required: false
@@ -564,6 +592,15 @@ on:
                 type: string
                 required: false
                 default: ''
+            emulator-options:
+                description: >-
+                    avd driver only. Whitespace-separated emulator command-line
+                    options. The default renders with swangle_indirect, since
+                    swiftshader_indirect segfaults qemu on AMD Zen 5 hosts once
+                    an app starts drawing.
+                type: string
+                required: false
+                default: -no-snapshot-save -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
             emulator-slots-dir:
                 description: >-
                     avd driver only. Host directory of fleet-provisioned slot-*
@@ -717,6 +754,18 @@ on:
                 required: false
                 default: true
 
+            call-scope:
+                description: >-
+                    Names this call's artifacts, plans and concurrency group, so a caller
+                    can run this workflow several times in one run, e.g. once per package
+                    in a matrix, without the calls overwriting or cancelling each other.
+                    Calls that share a run must each set a distinct, non-empty value.
+                    Letters, digits, '.', '_' and single '-' between them. Empty (default)
+                    keeps today's names.
+                type: string
+                required: false
+                default: ''
+
         secrets:
             EXPO_TOKEN:
                 description: Expo access token, forwarded to the upload job's environment if upload-command needs it.
@@ -763,8 +812,8 @@ on:
             simlock-token:
                 description: >-
                     simlock agent token (SIMLOCK_TOKEN) the e2e capture leases
-                    simulators with. Required with iOS entries; reaches only
-                    the e2e capture job's run and lease-release steps.
+                    devices with. Required for iOS or android-driver simlock. Reaches only
+                    the e2e capture jobs' run and lease-release steps.
                 required: false
         outputs:
             result:
@@ -773,7 +822,7 @@ on:
                 value: ${{ jobs.status.outputs.result }}
 
 concurrency:
-    group: store-screenshots-${{ github.workflow }}-${{ inputs.config-path }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+    group: store-screenshots-${{ github.workflow }}-${{ inputs.config-path }}${{ inputs.call-scope != '' && format('-{0}-', inputs.call-scope) || '' }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -784,6 +833,7 @@ jobs:
         name: Validate capture manifest and scenes
         runs-on: ${{ fromJSON(inputs.control-runner-labels) }}
         outputs:
+            artifact-scope: ${{ steps.scope.outputs.artifact-scope }}
             has-ios: ${{ steps.validate.outputs.has-ios }}
             has-android: ${{ steps.validate.outputs.has-android }}
             ios-entries: ${{ steps.validate.outputs.ios-entries }}
@@ -812,6 +862,19 @@ jobs:
             asc-dedupe-app-id: ${{ steps.resolve.outputs.asc-dedupe-app-id }}
             asc-fail-on-duplicates: ${{ steps.resolve.outputs.asc-fail-on-duplicates }}
         steps:
+            - name: Validate call-scope
+              id: scope
+              shell: bash
+              env:
+                  CALL_SCOPE: ${{ inputs.call-scope }}
+              run: |
+                  set -euo pipefail
+                  if [ -n "$CALL_SCOPE" ] && ! [[ "$CALL_SCOPE" =~ ^[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*$ ]]; then
+                    echo "::error::call-scope '$CALL_SCOPE' must be letters, digits, '.' and '_', with single '-' only between them, so no two calls' artifact names can collide."
+                    exit 1
+                  fi
+                  echo "artifact-scope=${CALL_SCOPE:+-$CALL_SCOPE-}" >> "$GITHUB_OUTPUT"
+
             - name: Check out the consumer config file
               if: inputs.config-path != ''
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -988,6 +1051,7 @@ jobs:
                   SETTLE_SECONDS: ${{ steps.resolve.outputs.settle-seconds }}
                   IOS_TARGET: ${{ steps.resolve.outputs.ios-target }}
                   ANDROID_TARGET: ${{ steps.resolve.outputs.android-target }}
+                  ANDROID_DRIVER: ${{ inputs.android-driver }}
                   E2E_DIR: ${{ inputs.e2e-dir }}
                   SIMLOCK_URL: ${{ inputs.simlock-url }}
                   HAS_SIMLOCK_TOKEN: ${{ secrets.simlock-token != '' }}
@@ -1077,24 +1141,24 @@ jobs:
                     exit 1
                   fi
                   if [ "$ios_count" -gt 0 ] && [ "$android_count" -gt 0 ]; then
-                    echo "::error::capture-manifest has iOS and Android entries; iOS scenes run through the e2e project and Android scenes over adb, so capture Android from a separate call."
+                    echo "::error::capture-manifest has iOS and Android entries. Capture Android from a separate call."
                     exit 1
                   fi
-                  if [ "$ios_count" -gt 0 ]; then
+                  if [ "$ios_count" -gt 0 ] || [ "$ANDROID_DRIVER" = simlock ]; then
                     if [ -z "$E2E_DIR" ]; then
-                      echo "::error::An iOS capture needs e2e-dir, the directory of the e2e project that captures the cells."
+                      echo "::error::A simlock capture needs e2e-dir, the directory of the e2e project that captures the cells."
                       exit 1
                     fi
                     if [ -z "$SIMLOCK_URL" ]; then
-                      echo "::error::An iOS capture needs simlock-url, the simlock gateway the capture leases simulators from."
+                      echo "::error::A simlock capture needs simlock-url, the simlock gateway the capture leases devices from."
                       exit 1
                     fi
                     if [ "$HAS_SIMLOCK_TOKEN" != true ]; then
-                      echo "::error::An iOS capture needs the simlock-token secret: pass it by name from the calling workflow."
+                      echo "::error::A simlock capture needs the simlock-token secret: pass it by name from the calling workflow."
                       exit 1
                     fi
                     if [ -n "$SEED_COMMAND" ]; then
-                      echo "::error::seed-command is set but the capture has iOS entries; the seed hook needs a device host, which the iOS capture has none of, so it would be silently ignored. Seed from the e2e project instead."
+                      echo "::error::seed-command is set but the capture uses simlock. The seed hook needs a local device host. Seed from the e2e project instead."
                       exit 1
                     fi
                   fi
@@ -1179,11 +1243,11 @@ jobs:
                       [.[] | select(
                           ((.name // "") | (type != "string") or (test("^[A-Za-z0-9_-]+$") | not)) or
                           (has("flow")) or
-                      (([has("deepLink"), has("test")] | map(select(.)) | length) != 1) or
+                          (([has("deepLink"), has("test")] | map(select(.)) | length) != 1) or
                           (has("test") and ((.test | type) != "string" or (.test | test("^[A-Za-z0-9_.-]+$") | not))) or
                           (has("test") and has("readySelector")) or
                           (has("deepLink") and ((.deepLink | type) != "string" or .deepLink == "")) or
-                                  (has("readySelector") and ((.readySelector | ((type == "string" and . != "") or (type == "object" and (keys == ["id"]) and ((.id | type) == "string") and (.id != "")))) | not)) or
+                          (has("readySelector") and ((.readySelector | ((type == "string" and . != "") or (type == "object" and (keys == ["id"]) and ((.id | type) == "string") and (.id != "")))) | not)) or
                           (has("settleSeconds") and ((.settleSeconds | type) != "number" or (.settleSeconds | floor) != .settleSeconds or .settleSeconds < 0 or .settleSeconds > 120)) or
                           (has("platforms") and ((.platforms | type) != "array" or (.platforms | length) == 0 or any(.platforms[]; . != "ios" and . != "android"))) or
                           (has("locales") and ((.locales | type) != "array" or (.locales | length) == 0 or any(.locales[]; (type != "string") or (test("^[A-Za-z0-9_-]+$") | not)))) or
@@ -1194,10 +1258,10 @@ jobs:
                     echo "::error::capture-scenes has invalid entries (each needs a unique 'name' matching ^[A-Za-z0-9_-]+\$, exactly one of a non-empty 'deepLink' or an e2e 'test' name matching ^[A-Za-z0-9_.-]+\$, a 'readySelector' that is a non-empty string or a {\"id\": \"<testID>\"} object and is set only alongside 'deepLink', optional integer 'settleSeconds' 0-120, optional non-empty 'platforms' subset of [\"ios\",\"android\"], optional non-empty 'locales' of ^[A-Za-z0-9_-]+\$ strings, optional non-empty 'appearances' subset of [\"light\",\"dark\"]): $invalid_scenes"
                     exit 1
                   fi
-                  if [ "$android_count" -gt 0 ]; then
+                  if [ "$android_count" -gt 0 ] && [ "$ANDROID_DRIVER" != simlock ]; then
                     test_scenes=$(jq -r '[.[] | select(has("test")) | .name] | join(", ")' <<< "$CAPTURE_SCENES")
                     if [ -n "$test_scenes" ]; then
-                      echo "::error::capture-scenes entries $test_scenes declare an e2e 'test', which the Android capture never runs."
+                      echo "::error::capture-scenes entries $test_scenes declare an e2e 'test', which direct Android capture never runs. Use android-driver simlock."
                       exit 1
                     fi
                   fi
@@ -1295,8 +1359,8 @@ jobs:
             build-strategy: ${{ needs.validate-manifest.outputs.build-strategy }}
             runner-labels: ${{ inputs.repack-runner-labels }}
             timeout-minutes: ${{ inputs.repack-timeout-minutes }}
-            app-artifact-prefix: store-screenshots-app
-            plan-artifact-prefix: store-screenshots-ios-plan
+            app-artifact-prefix: store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}
+            plan-artifact-prefix: store-screenshots-ios-plan${{ needs.validate-manifest.outputs.artifact-scope }}
             toolchain: xcode-${{ inputs.xcode-version }}-${{ inputs.xcode-build }}${{ needs.validate-manifest.outputs.rct-use-prebuilt-rncore == 'true' && '-rncore' || '' }}${{ needs.validate-manifest.outputs.rct-use-rn-dep == 'true' && '-rndep' || '' }}${{ inputs.expo-use-precompiled-modules && '-precompiled' || '' }}
             ios-simulator-archs: ${{ inputs.ios-simulator-archs }}
             base-backend: ${{ inputs.base-backend }}
@@ -1309,6 +1373,8 @@ jobs:
             repack-app-version: ${{ inputs.repack-app-version }}
             node-version: ${{ inputs.node-version }}
             install-command: ${{ needs.validate-manifest.outputs.install-command }}
+            install-cache-paths: ${{ inputs.install-cache-paths }}
+            install-cache-key: ${{ inputs.install-cache-key }}
             enable-corepack: ${{ inputs.enable-corepack }}
             package-manager: ${{ inputs.package-manager }}
             build-command: ${{ needs.validate-manifest.outputs.build-command }}
@@ -1317,7 +1383,7 @@ jobs:
             build-secrets-env: ${{ secrets.build-secrets-env }}
 
     build-ios:
-        name: Build iOS (${{ matrix.target.name }})
+        name: Build iOS
         needs: [validate-manifest, plan-ios]
         if: ${{ !cancelled() && needs.plan-ios.result == 'success' && needs.plan-ios.outputs.native-targets != '[]' }}
         runs-on: ${{ fromJSON(inputs.build-runner-labels != '' && inputs.build-runner-labels || inputs.runner-labels) }}
@@ -1327,16 +1393,17 @@ jobs:
             packages: write
             actions: read
         concurrency:
-            group: ${{ (github.ref_name == github.event.repository.default_branch && needs.validate-manifest.outputs.build-strategy != 'native') && format('expo-base-publish-{0}-ios-{1}-{2}', github.repository, inputs.base-flavor, matrix.target.nativeKey) || format('expo-base-build-{0}-{1}-ios-{2}', github.run_id, github.run_attempt, matrix.target.name) }}
+            group: ${{ (github.ref_name == github.event.repository.default_branch && needs.validate-manifest.outputs.build-strategy != 'native') && format('expo-base-publish-{0}-ios-{1}-{2}', github.repository, inputs.base-flavor, matrix.nativeKey) || format('expo-base-build-{0}-{1}-ios{2}-{3}', github.run_id, github.run_attempt, needs.validate-manifest.outputs.artifact-scope, matrix.name) }}
             cancel-in-progress: false
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan-ios.outputs.native-targets) }}
+                name: ${{ fromJSON(needs.plan-ios.outputs.native-targets).*.name }}
+                include: ${{ fromJSON(needs.plan-ios.outputs.native-targets) }}
         env:
-            APP_DIR: ${{ matrix.target.appDir }}
-            IOS_DERIVED_DATA: ${{ github.workspace }}/.ci-cache/DerivedData/${{ matrix.target.name }}
-            CCACHE_DIR: ${{ github.workspace }}/.ci-cache/ccache/ios-${{ matrix.target.name }}
+            APP_DIR: ${{ matrix.appDir }}
+            IOS_DERIVED_DATA: ${{ github.workspace }}/.ci-cache/DerivedData/${{ matrix.name }}
+            CCACHE_DIR: ${{ github.workspace }}/.ci-cache/ccache/ios-${{ matrix.name }}
 
         steps:
             - name: Apply RunsOn cache bypass
@@ -1397,15 +1464,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -1428,9 +1495,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -1446,8 +1513,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -1463,6 +1536,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -1476,10 +1550,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -1487,7 +1572,7 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
@@ -1497,11 +1582,27 @@ jobs:
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ needs.validate-manifest.outputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Save package manager cache
               if: github.event_name != 'pull_request' && steps.pm-cache.outputs.cache-hit != 'true'
@@ -1530,14 +1631,14 @@ jobs:
               id: rn-prebuilts
               uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.0.0 # v5.0.0
               with:
-                  app-dir: ${{ matrix.target.appDir }}
+                  app-dir: ${{ matrix.appDir }}
 
             - name: Generate native project
-              if: matrix.target.prebuildCommand != ''
-              working-directory: ${{ matrix.target.appDir }}
+              if: matrix.prebuildCommand != ''
+              working-directory: ${{ matrix.appDir }}
               shell: bash
               env:
-                  PREBUILD_COMMAND: ${{ matrix.target.prebuildCommand }}
+                  PREBUILD_COMMAND: ${{ matrix.prebuildCommand }}
                   RCT_USE_PREBUILT_RNCORE_ENABLED: ${{ needs.validate-manifest.outputs.rct-use-prebuilt-rncore }}
                   RCT_USE_RN_DEP_ENABLED: ${{ needs.validate-manifest.outputs.rct-use-rn-dep }}
                   EXPO_USE_PRECOMPILED_MODULES_ENABLED: ${{ inputs.expo-use-precompiled-modules }}
@@ -1560,23 +1661,23 @@ jobs:
                   ccache-dir: ${{ env.CCACHE_DIR }}
                   derived-data-dir: ${{ env.IOS_DERIVED_DATA }}
                   max-size: ${{ inputs.ccache-max-size }}
-                  key: ccache-ios-${{ matrix.target.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', format('{0}/ios/Podfile.lock', matrix.target.appDir)) }}
+                  key: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
                   restore-keys: |
-                      ccache-ios-${{ matrix.target.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
-                      ccache-ios-${{ matrix.target.name }}-${{ runner.os }}-
+                      ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
+                      ccache-ios-${{ matrix.name }}-${{ runner.os }}-
 
             - name: build-ios-app
               uses: rnw-community/mobile-ci/actions/build-ios-app@v5.0.0 # v5.0.0
               with:
-                  app-dir: ${{ matrix.target.appDir }}
-                  workspace: ${{ matrix.target.workspace }}
-                  scheme: ${{ matrix.target.scheme }}
+                  app-dir: ${{ matrix.appDir }}
+                  workspace: ${{ matrix.workspace }}
+                  scheme: ${{ matrix.scheme }}
                   derived-data-dir: ${{ env.IOS_DERIVED_DATA }}
-                  output-dir: .ci-cache/ios-native-app/${{ matrix.target.name }}
-                  pods-cache-key: pods-${{ matrix.target.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', format('{0}/ios/Podfile.lock', matrix.target.appDir)) }}
+                  output-dir: .ci-cache/ios-native-app/${{ matrix.name }}
+                  pods-cache-key: pods-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
                   pods-cache-restore-keys: |
-                      pods-${{ matrix.target.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
-                      pods-${{ matrix.target.name }}-${{ runner.os }}-
+                      pods-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
+                      pods-${{ matrix.name }}-${{ runner.os }}-
                   rct-use-prebuilt-rncore: ${{ needs.validate-manifest.outputs.rct-use-prebuilt-rncore }}
                   rct-use-rn-dep: ${{ needs.validate-manifest.outputs.rct-use-rn-dep }}
                   expo-use-precompiled-modules: ${{ inputs.expo-use-precompiled-modules }}
@@ -1597,22 +1698,23 @@ jobs:
               with:
                   mode: save
                   ccache-dir: ${{ env.CCACHE_DIR }}
-                  key: ccache-ios-${{ matrix.target.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', format('{0}/ios/Podfile.lock', matrix.target.appDir)) }}
+                  key: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', format('{0}/ios/Podfile.lock', matrix.appDir)) }}
 
             - name: Archive app for the capture job
               shell: bash
               env:
-                  TARGET_NAME: ${{ matrix.target.name }}
+                  ARTIFACT_SCOPE: ${{ needs.validate-manifest.outputs.artifact-scope }}
+                  TARGET_NAME: ${{ matrix.name }}
               run: |
                   set -euo pipefail
                   test -d ".ci-cache/ios-native-app/${TARGET_NAME}/Base.app"
                   mkdir -p .ci-artifacts
-                  tar -czf ".ci-artifacts/store-screenshots-app-${TARGET_NAME}.tar.gz" -C ".ci-cache/ios-native-app/${TARGET_NAME}" Base.app
+                  tar -czf ".ci-artifacts/store-screenshots-app${ARTIFACT_SCOPE:-}-${TARGET_NAME}.tar.gz" -C ".ci-cache/ios-native-app/${TARGET_NAME}" Base.app
 
             - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: store-screenshots-app-${{ matrix.target.name }}
-                  path: .ci-artifacts/store-screenshots-app-${{ matrix.target.name }}.tar.gz
+                  name: store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ matrix.name }}
+                  path: .ci-artifacts/store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ matrix.name }}.tar.gz
                   retention-days: 1
             - name: expo-base-binary (publish)
               if: github.ref_name == github.event.repository.default_branch && needs.validate-manifest.outputs.build-strategy != 'native'
@@ -1621,18 +1723,19 @@ jobs:
                   mode: publish
                   platform: ios
                   flavor: ${{ inputs.base-flavor }}
-                  key: ${{ matrix.target.nativeKey }}
+                  key: ${{ matrix.nativeKey }}
                   backend: ${{ inputs.base-backend }}
-                  path: .ci-artifacts/store-screenshots-app-${{ matrix.target.name }}.tar.gz
+                  path: .ci-artifacts/store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ matrix.name }}.tar.gz
 
             - name: Report that this key is now warm
               if: github.ref_name == github.event.repository.default_branch && needs.validate-manifest.outputs.build-strategy != 'native'
               shell: bash
               env:
-                  TARGET_NAME: ${{ matrix.target.name }}
-                  NATIVE_KEY: ${{ matrix.target.nativeKey }}
+                  TARGET_NAME: ${{ matrix.name }}
+                  NATIVE_KEY: ${{ matrix.nativeKey }}
+                  ARTIFACT_SCOPE: ${{ needs.validate-manifest.outputs.artifact-scope }}
               run: |
-                  echo "### iOS ${TARGET_NAME}: base binary published for native key ${NATIVE_KEY}" >> "$GITHUB_STEP_SUMMARY"
+                  echo "### iOS${ARTIFACT_SCOPE:-} ${TARGET_NAME}: base binary published for native key ${NATIVE_KEY}" >> "$GITHUB_STEP_SUMMARY"
                   echo 'Runs on this native surface now repack instead of compiling.' >> "$GITHUB_STEP_SUMMARY"
 
     plan-android:
@@ -1652,8 +1755,8 @@ jobs:
             build-strategy: ${{ needs.validate-manifest.outputs.build-strategy }}
             runner-labels: ${{ inputs.repack-runner-labels }}
             timeout-minutes: ${{ inputs.repack-timeout-minutes }}
-            app-artifact-prefix: store-screenshots-apk
-            plan-artifact-prefix: store-screenshots-android-plan
+            app-artifact-prefix: store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}
+            plan-artifact-prefix: store-screenshots-android-plan${{ needs.validate-manifest.outputs.artifact-scope }}
             toolchain: cmdline-${{ inputs.android-cmdline-tools-version }}-${{ needs.validate-manifest.outputs.android-gradle-task }}${{ needs.validate-manifest.outputs.android-gradle-args != '' && format('-{0}', needs.validate-manifest.outputs.android-gradle-args) || '' }}
             base-backend: ${{ inputs.base-backend }}
             base-flavor: ${{ inputs.base-flavor }}
@@ -1672,6 +1775,8 @@ jobs:
             android-keystore-key-password: ${{ inputs.android-keystore-key-password }}
             node-version: ${{ inputs.node-version }}
             install-command: ${{ needs.validate-manifest.outputs.install-command }}
+            install-cache-paths: ${{ inputs.install-cache-paths }}
+            install-cache-key: ${{ inputs.install-cache-key }}
             enable-corepack: ${{ inputs.enable-corepack }}
             package-manager: ${{ inputs.package-manager }}
             build-command: ${{ needs.validate-manifest.outputs.build-command }}
@@ -1680,7 +1785,7 @@ jobs:
             build-secrets-env: ${{ secrets.build-secrets-env }}
 
     build-android:
-        name: Build Android (${{ matrix.target.name }})
+        name: Build Android
         needs: [validate-manifest, plan-android]
         if: ${{ !cancelled() && needs.plan-android.result == 'success' && needs.plan-android.outputs.native-targets != '[]' }}
         runs-on: ${{ fromJSON(inputs.android-build-runner-labels != '' && inputs.android-build-runner-labels || (inputs.build-runner-labels != '' && inputs.build-runner-labels || inputs.runner-labels)) }}
@@ -1690,14 +1795,15 @@ jobs:
             packages: write
             actions: read
         concurrency:
-            group: ${{ (github.ref_name == github.event.repository.default_branch && needs.validate-manifest.outputs.build-strategy != 'native') && format('expo-base-publish-{0}-android-{1}-{2}', github.repository, inputs.base-flavor, matrix.target.nativeKey) || format('expo-base-build-{0}-{1}-android-{2}', github.run_id, github.run_attempt, matrix.target.name) }}
+            group: ${{ (github.ref_name == github.event.repository.default_branch && needs.validate-manifest.outputs.build-strategy != 'native') && format('expo-base-publish-{0}-android-{1}-{2}', github.repository, inputs.base-flavor, matrix.nativeKey) || format('expo-base-build-{0}-{1}-android{2}-{3}', github.run_id, github.run_attempt, needs.validate-manifest.outputs.artifact-scope, matrix.name) }}
             cancel-in-progress: false
         strategy:
             fail-fast: false
             matrix:
-                target: ${{ fromJSON(needs.plan-android.outputs.native-targets) }}
+                name: ${{ fromJSON(needs.plan-android.outputs.native-targets).*.name }}
+                include: ${{ fromJSON(needs.plan-android.outputs.native-targets) }}
         env:
-            APP_DIR: ${{ matrix.target.appDir }}
+            APP_DIR: ${{ matrix.appDir }}
 
         steps:
             - name: Apply RunsOn cache bypass
@@ -1758,15 +1864,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -1789,9 +1895,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -1807,8 +1913,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -1824,6 +1936,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -1837,10 +1950,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -1848,7 +1972,7 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
 
@@ -1858,11 +1982,27 @@ jobs:
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
+
             - name: Install dependencies
               shell: bash
               env:
                   INSTALL_COMMAND: ${{ needs.validate-manifest.outputs.install-command }}
               run: eval "$INSTALL_COMMAND"
+
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
 
             - name: Save package manager cache
               if: github.event_name != 'pull_request' && steps.pm-cache.outputs.cache-hit != 'true'
@@ -1881,30 +2021,30 @@ jobs:
               run: eval "$BUILD_COMMAND"
 
             - name: Generate native project
-              if: matrix.target.prebuildCommand != ''
-              working-directory: ${{ matrix.target.appDir }}
+              if: matrix.prebuildCommand != ''
+              working-directory: ${{ matrix.appDir }}
               shell: bash
               env:
-                  PREBUILD_COMMAND: ${{ matrix.target.prebuildCommand }}
+                  PREBUILD_COMMAND: ${{ matrix.prebuildCommand }}
               run: eval "$PREBUILD_COMMAND"
 
             - name: build-android-app
               uses: rnw-community/mobile-ci/actions/build-android-app@v5.0.0 # v5.0.0
               with:
-                  app-dir: ${{ matrix.target.appDir }}
+                  app-dir: ${{ matrix.appDir }}
                   cmdline-tools-version: ${{ inputs.android-cmdline-tools-version }}
                   gradle-task: ${{ needs.validate-manifest.outputs.android-gradle-task }}
                   gradle-args: ${{ needs.validate-manifest.outputs.android-gradle-args }}
-                  output-dir: .ci-cache/android-native-app/${{ matrix.target.name }}
-                  gradle-cache-key: gradle-${{ matrix.target.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.target.appDir), format('{0}/android/**/*.gradle*', matrix.target.appDir), format('{0}/android/gradle/*.versions.toml', matrix.target.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json') }}
+                  output-dir: .ci-cache/android-native-app/${{ matrix.name }}
+                  gradle-cache-key: gradle-${{ matrix.name }}-${{ runner.os }}-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', matrix.appDir), format('{0}/android/**/*.gradle*', matrix.appDir), format('{0}/android/gradle/*.versions.toml', matrix.appDir), 'yarn.lock', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb') }}
                   gradle-cache-restore-keys: |
-                      gradle-${{ matrix.target.name }}-${{ runner.os }}-
+                      gradle-${{ matrix.name }}-${{ runner.os }}-
 
             - name: Upload the APK for the capture job
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: store-screenshots-apk-${{ matrix.target.name }}
-                  path: .ci-cache/android-native-app/${{ matrix.target.name }}/app-release.apk
+                  name: store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}-${{ matrix.name }}
+                  path: .ci-cache/android-native-app/${{ matrix.name }}/app-release.apk
                   if-no-files-found: error
                   retention-days: 1
 
@@ -1915,24 +2055,28 @@ jobs:
                   mode: publish
                   platform: android
                   flavor: ${{ inputs.base-flavor }}
-                  key: ${{ matrix.target.nativeKey }}
+                  key: ${{ matrix.nativeKey }}
                   backend: ${{ inputs.base-backend }}
-                  path: .ci-cache/android-native-app/${{ matrix.target.name }}/app-release.apk
+                  path: .ci-cache/android-native-app/${{ matrix.name }}/app-release.apk
 
             - name: Report that this key is now warm
               if: github.ref_name == github.event.repository.default_branch && needs.validate-manifest.outputs.build-strategy != 'native'
               shell: bash
               env:
-                  TARGET_NAME: ${{ matrix.target.name }}
-                  NATIVE_KEY: ${{ matrix.target.nativeKey }}
+                  TARGET_NAME: ${{ matrix.name }}
+                  NATIVE_KEY: ${{ matrix.nativeKey }}
+                  ARTIFACT_SCOPE: ${{ needs.validate-manifest.outputs.artifact-scope }}
               run: |
-                  echo "### Android ${TARGET_NAME}: base binary published for native key ${NATIVE_KEY}" >> "$GITHUB_STEP_SUMMARY"
+                  echo "### Android${ARTIFACT_SCOPE:-} ${TARGET_NAME}: base binary published for native key ${NATIVE_KEY}" >> "$GITHUB_STEP_SUMMARY"
                   echo 'Runs on this native surface now repack instead of running Gradle.' >> "$GITHUB_STEP_SUMMARY"
 
     capture-ios:
         name: Capture iOS (${{ matrix.entry.device }})
         needs: [validate-manifest, plan-ios, build-ios]
         if: ${{ !cancelled() && needs.validate-manifest.outputs.has-ios == 'true' && needs.plan-ios.result == 'success' && (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped') }}
+        permissions:
+            contents: read
+            actions: read
         runs-on: ${{ fromJSON(inputs.e2e-runner-labels != '' && inputs.e2e-runner-labels || inputs.control-runner-labels) }}
         timeout-minutes: ${{ inputs.capture-timeout-minutes }}
         strategy:
@@ -1951,15 +2095,26 @@ jobs:
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.e2e-node-version }}
-            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+            - name: Download the app from this runner's artifact store
+              id: app-local
+              continue-on-error: true
+              uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
               with:
-                  name: store-screenshots-app-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
-                  path: .ci-artifacts/store-screenshots-app-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
+                  name: store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
+                  path: .ci-artifacts/store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
+            - name: Download the app from GitHub when another runner class built it
+              if: steps.app-local.outcome == 'failure'
+              uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+              with:
+                  name: store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
+                  path: .ci-artifacts/store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
+                  github-token: ${{ github.token }}
             - name: Unpack app
               shell: bash
               env:
+                  ARTIFACT_SCOPE: ${{ needs.validate-manifest.outputs.artifact-scope }}
                   TARGET_NAME: ${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
-              run: tar -xzf ".ci-artifacts/store-screenshots-app-${TARGET_NAME}/store-screenshots-app-${TARGET_NAME}.tar.gz" -C ".ci-artifacts/store-screenshots-app-${TARGET_NAME}"
+              run: tar -xzf ".ci-artifacts/store-screenshots-app${ARTIFACT_SCOPE:-}-${TARGET_NAME}/store-screenshots-app${ARTIFACT_SCOPE:-}-${TARGET_NAME}.tar.gz" -C ".ci-artifacts/store-screenshots-app${ARTIFACT_SCOPE:-}-${TARGET_NAME}"
             - name: Apply e2e-secrets-env
               uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.0 # v5.0.0
               with:
@@ -1980,6 +2135,7 @@ jobs:
               id: plan
               shell: bash
               env:
+                  PLATFORM: ios
                   CAPTURE_SCENES: ${{ needs.validate-manifest.outputs.capture-scenes }}
                   DEVICE: ${{ matrix.entry.device }}
                   LOCALES: ${{ toJSON(matrix.entry.locales) }}
@@ -2000,7 +2156,7 @@ jobs:
                       exit 1
                       ;;
                   esac
-                  root="$OUTPUT_DIR/raw/ios/$slug"
+                  root="$OUTPUT_DIR/raw/$PLATFORM/$slug"
                   # Only this run's captures may reach the raw artifact.
                   rm -rf "$root"
                   mkdir -p "$root"
@@ -2012,9 +2168,10 @@ jobs:
                     --argjson locales "$LOCALES" \
                     --argjson appearances "$APPEARANCES" \
                     --argjson settle "$SETTLE_SECONDS" \
+                    --arg platform "$PLATFORM" \
                     --arg root "$root" '
                     [ $locales[] as $locale | $appearances[] as $appearance | $scenes[]
-                      | select((.platforms // ["ios"]) | index("ios"))
+                      | select((.platforms // [$platform]) | index($platform))
                       | select((.locales // null) == null or (.locales | index($locale)))
                       | select((.appearances // null) == null or (.appearances | index($appearance)))
                       | {scene: .name, locale: $locale, appearance: $appearance, settleSeconds: (.settleSeconds // $settle)}
@@ -2036,13 +2193,15 @@ jobs:
               shell: bash
               working-directory: ${{ inputs.e2e-dir }}
               env:
+                  ARTIFACT_SCOPE: ${{ needs.validate-manifest.outputs.artifact-scope }}
                   E2E_COMMAND: ${{ inputs.e2e-command }}
-                  E2E_APP_PATH: ${{ github.workspace }}/.ci-artifacts/store-screenshots-app-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}/Base.app
+                  E2E_PLATFORM: ios
+                  E2E_APP_PATH: ${{ github.workspace }}/.ci-artifacts/store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}/Base.app
                   E2E_APP_ID: ${{ fromJSON(needs.validate-manifest.outputs.ios-target).appId }}
                   E2E_TARGET: ${{ fromJSON(needs.validate-manifest.outputs.ios-target).name }}
                   E2E_WORKERS: ${{ inputs.e2e-workers }}
                   E2E_RETRIES: ${{ inputs.e2e-retries }}
-                  E2E_SESSION: screenshots-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.plan.outputs.device-slug }}
+                  E2E_SESSION: screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.plan.outputs.device-slug }}
                   E2E_TELEMETRY_DISABLED: '1'
                   SCREENSHOT_PLAN: ${{ steps.plan.outputs.plan }}
                   SCREENSHOT_DEVICE: ${{ matrix.entry.device }}
@@ -2052,23 +2211,23 @@ jobs:
                   SIMLOCK_TOKEN: ${{ secrets.simlock-token }}
               run: |
                   set -euo pipefail
-                  if [ ! -d "$E2E_APP_PATH" ]; then
+                  if { [ "$E2E_PLATFORM" = ios ] && [ ! -d "$E2E_APP_PATH" ]; } || { [ "$E2E_PLATFORM" != ios ] && [ ! -f "$E2E_APP_PATH" ]; }; then
                     echo "::error::The capture app is not at $E2E_APP_PATH."
                     exit 1
                   fi
                   # One lease per worker, and a run aborts if a lease never comes: ask for no more
-                  # simulators than the farm has free now. Best effort, not a reservation.
+                  # devices than the farm has free now. Best effort, not a reservation.
                   E2E_WORKERS=$((10#$E2E_WORKERS))
                   export E2E_WORKERS
                   free=$(printf 'Authorization: Bearer %s\n' "$SIMLOCK_TOKEN" \
                     | curl -fsS -m 15 -H @- "${SIMLOCK_URL%/}/v1/status" 2>/dev/null \
-                    | jq -r '.capacity.ios | if .limit == null then empty else ([.limit - ((.used // 0) - (.warm // 0)), 0] | max) end' 2>/dev/null || true)
+                    | jq -r --arg platform "$E2E_PLATFORM" '.capacity as $c | $c[$platform] | if .limit == null then empty else ([([.limit - ((.used // 0) - (.warm // 0))] + [$c.global | objects | select(.maxRunning | type == "number") | .maxRunning - (.running // 0) - (.reserved // 0) + (.warm // 0)] | min), 0] | max) end' 2>/dev/null || true)
                   case "$free" in
-                    '' | *[!0-9]*) echo "::notice::The farm did not report its free capacity; running $E2E_WORKERS workers as asked." ;;
+                    '' | *[!0-9]*) echo "::notice::The farm did not report its free $E2E_PLATFORM capacity; running $E2E_WORKERS workers as asked." ;;
                     *)
                       if [ "$free" -lt "$E2E_WORKERS" ]; then
                         if [ "$free" -lt 1 ]; then free=1; fi
-                        echo "::notice::The farm has $free free simulators; running $free workers instead of $E2E_WORKERS."
+                        echo "::notice::The farm has $free free $E2E_PLATFORM devices; running $free workers instead of $E2E_WORKERS."
                         E2E_WORKERS=$free
                         export E2E_WORKERS
                       fi
@@ -2081,7 +2240,7 @@ jobs:
                   bash -c "$E2E_COMMAND" || status=$?
                   echo "E2E capture exited $status after $(( $(date +%s) - started ))s with $E2E_WORKERS workers."
                   if [ -f .e2e/summary.md ]; then
-                    { echo "### E2E capture (${SCREENSHOT_DEVICE})"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+                    { echo "### E2E $E2E_PLATFORM${ARTIFACT_SCOPE:-} capture (${SCREENSHOT_DEVICE})"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
                   fi
                   # An exit code of 0 is not evidence that cells ran: the report must say so.
                   if [ "$status" = 0 ]; then
@@ -2145,7 +2304,7 @@ jobs:
               if: always() && steps.plan.outputs.device-slug != ''
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: raw-screenshots-ios-${{ steps.plan.outputs.device-slug }}
+                  name: raw-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-ios-${{ steps.plan.outputs.device-slug }}
                   path: screenshots-output/raw/**
                   if-no-files-found: warn
                   retention-days: 14
@@ -2153,7 +2312,239 @@ jobs:
               if: ${{ always() && steps.run.outcome != 'skipped' }}
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: e2e-screenshots-ios-${{ steps.plan.outputs.device-slug }}
+                  name: e2e-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-ios-${{ steps.plan.outputs.device-slug }}
+                  path: ${{ inputs.e2e-dir }}/.e2e
+                  retention-days: 14
+                  include-hidden-files: true
+                  if-no-files-found: warn
+
+    capture-android-e2e:
+        name: Capture Android with e2e (${{ matrix.entry.device }})
+        needs: [validate-manifest, plan-android, build-android]
+        if: ${{ !cancelled() && inputs.android-driver == 'simlock' && needs.validate-manifest.outputs.has-android == 'true' && needs.plan-android.result == 'success' && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') }}
+        runs-on: ${{ fromJSON(inputs.e2e-runner-labels != '' && inputs.e2e-runner-labels || inputs.control-runner-labels) }}
+        timeout-minutes: ${{ inputs.android-capture-timeout-minutes }}
+        strategy:
+            fail-fast: false
+            matrix:
+                entry: ${{ fromJSON(needs.validate-manifest.outputs.android-entries) }}
+        steps:
+            - name: Apply RunsOn cache bypass
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
+              with:
+                  enabled: ${{ inputs.runs-on-cache-bypass }}
+            - name: Checkout repository
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+              with:
+                  node-version: ${{ inputs.e2e-node-version }}
+            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+              with:
+                  name: store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}
+                  path: .ci-artifacts/store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}
+            - name: Apply e2e-secrets-env
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.0 # v5.0.0
+              with:
+                  env: ${{ secrets.e2e-secrets-env }}
+                  label: e2e-secrets-env
+                  allow-multiline: false
+            - name: Install the e2e project
+              shell: bash
+              working-directory: ${{ inputs.e2e-dir }}
+              env:
+                  INSTALL_COMMAND: ${{ inputs.e2e-install-command }}
+              run: bash -c "$INSTALL_COMMAND"
+            - name: Install @mobile-ci/e2e-simlock
+              uses: rnw-community/mobile-ci/actions/e2e-simlock-install@v5.0.0 # v5.0.0
+              with:
+                  e2e-dir: ${{ inputs.e2e-dir }}
+            - name: Plan the e2e capture cells
+              id: plan
+              shell: bash
+              env:
+                  PLATFORM: android
+                  CAPTURE_SCENES: ${{ needs.validate-manifest.outputs.capture-scenes }}
+                  DEVICE: ${{ matrix.entry.device }}
+                  LOCALES: ${{ toJSON(matrix.entry.locales) }}
+                  APPEARANCES: ${{ toJSON(matrix.entry.appearances) }}
+                  SETTLE_SECONDS: ${{ needs.validate-manifest.outputs.settle-seconds }}
+                  OUTPUT_DIR: ${{ github.workspace }}/screenshots-output
+              run: |
+                  set -euo pipefail
+                  # The capture actions' slug: lowercased, every run of non-alphanumerics one hyphen.
+                  slug=$(printf '%s' "$DEVICE" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+                  if [ -z "$slug" ]; then
+                    echo "::error::Device '$DEVICE' has no slug."
+                    exit 1
+                  fi
+                  case "$SETTLE_SECONDS" in
+                    '' | *[!0-9]*)
+                      echo "::error::settle-seconds must be a non-negative integer; got '$SETTLE_SECONDS'."
+                      exit 1
+                      ;;
+                  esac
+                  root="$OUTPUT_DIR/raw/$PLATFORM/$slug"
+                  # Only this run's captures may reach the raw artifact.
+                  rm -rf "$root"
+                  mkdir -p "$root"
+                  plan="$RUNNER_TEMP/screenshot-plan-$slug.json"
+                  # One cell per locale x appearance x scene, with the per-scene platforms,
+                  # locales and appearances filters.
+                  jq -n \
+                    --argjson scenes "$CAPTURE_SCENES" \
+                    --argjson locales "$LOCALES" \
+                    --argjson appearances "$APPEARANCES" \
+                    --argjson settle "$SETTLE_SECONDS" \
+                    --arg platform "$PLATFORM" \
+                    --arg root "$root" '
+                    [ $locales[] as $locale | $appearances[] as $appearance | $scenes[]
+                      | select((.platforms // [$platform]) | index($platform))
+                      | select((.locales // null) == null or (.locales | index($locale)))
+                      | select((.appearances // null) == null or (.appearances | index($appearance)))
+                      | {scene: .name, locale: $locale, appearance: $appearance, settleSeconds: (.settleSeconds // $settle)}
+                        + (if has("deepLink") then {deepLink: .deepLink} + (if has("readySelector") then {readySelector: .readySelector} else {} end) else {test: .test} end)
+                        + {path: "\($root)/\($locale)/\($appearance)/\(.name).png"}
+                    ]' > "$plan"
+                  cells=$(jq 'length' "$plan")
+                  if [ "$cells" -lt 1 ]; then
+                    echo "::error::No capture cell for $DEVICE: the per-scene locales/appearances filters excluded every scene."
+                    exit 1
+                  fi
+                  echo "Planned $cells cells for $DEVICE ($slug)."
+                  {
+                    echo "device-slug=$slug"
+                    echo "plan=$plan"
+                  } >> "$GITHUB_OUTPUT"
+            - name: Run the e2e capture
+              id: run
+              shell: bash
+              working-directory: ${{ inputs.e2e-dir }}
+              env:
+                  ARTIFACT_SCOPE: ${{ needs.validate-manifest.outputs.artifact-scope }}
+                  E2E_COMMAND: ${{ inputs.e2e-android-command }}
+                  E2E_PLATFORM: android
+                  E2E_APP_PATH: ${{ github.workspace }}/.ci-artifacts/store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}/app-release.apk
+                  E2E_APP_ID: ${{ fromJSON(needs.validate-manifest.outputs.android-target).appId }}
+                  E2E_TARGET: ${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}
+                  E2E_WORKERS: ${{ inputs.e2e-workers }}
+                  E2E_RETRIES: ${{ inputs.e2e-retries }}
+                  E2E_SESSION: screenshots-android${{ needs.validate-manifest.outputs.artifact-scope }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.plan.outputs.device-slug }}
+                  E2E_TELEMETRY_DISABLED: '1'
+                  SCREENSHOT_PLAN: ${{ steps.plan.outputs.plan }}
+                  SCREENSHOT_DEVICE: ${{ matrix.entry.device }}
+                  SCREENSHOT_DEVICE_SLUG: ${{ steps.plan.outputs.device-slug }}
+                  SCREENSHOT_STATUS_BAR: ${{ needs.validate-manifest.outputs.status-bar-override == 'false' && 'real' || 'override' }}
+                  SCREENSHOT_WIDTH: ${{ matrix.entry.width }}
+                  SCREENSHOT_HEIGHT: ${{ matrix.entry.height }}
+                  SCREENSHOT_DENSITY: ${{ matrix.entry.density }}
+                  SIMLOCK_URL: ${{ inputs.simlock-url }}
+                  SIMLOCK_TOKEN: ${{ secrets.simlock-token }}
+              run: |
+                  set -euo pipefail
+                  if { [ "$E2E_PLATFORM" = ios ] && [ ! -d "$E2E_APP_PATH" ]; } || { [ "$E2E_PLATFORM" != ios ] && [ ! -f "$E2E_APP_PATH" ]; }; then
+                    echo "::error::The capture app is not at $E2E_APP_PATH."
+                    exit 1
+                  fi
+                  # One lease per worker, and a run aborts if a lease never comes: ask for no more
+                  # devices than the farm has free now. Best effort, not a reservation.
+                  E2E_WORKERS=$((10#$E2E_WORKERS))
+                  export E2E_WORKERS
+                  free=$(printf 'Authorization: Bearer %s\n' "$SIMLOCK_TOKEN" \
+                    | curl -fsS -m 15 -H @- "${SIMLOCK_URL%/}/v1/status" 2>/dev/null \
+                    | jq -r --arg platform "$E2E_PLATFORM" '.capacity as $c | $c[$platform] | if .limit == null then empty else ([([.limit - ((.used // 0) - (.warm // 0))] + [$c.global | objects | select(.maxRunning | type == "number") | .maxRunning - (.running // 0) - (.reserved // 0) + (.warm // 0)] | min), 0] | max) end' 2>/dev/null || true)
+                  case "$free" in
+                    '' | *[!0-9]*) echo "::notice::The farm did not report its free $E2E_PLATFORM capacity; running $E2E_WORKERS workers as asked." ;;
+                    *)
+                      if [ "$free" -lt "$E2E_WORKERS" ]; then
+                        if [ "$free" -lt 1 ]; then free=1; fi
+                        echo "::notice::The farm has $free free $E2E_PLATFORM devices; running $free workers instead of $E2E_WORKERS."
+                        E2E_WORKERS=$free
+                        export E2E_WORKERS
+                      fi
+                      ;;
+                  esac
+                  # Only this run's report counts: a stale one must never vouch for a run that wrote none.
+                  rm -rf .e2e
+                  started=$(date +%s)
+                  status=0
+                  bash -c "$E2E_COMMAND" || status=$?
+                  echo "E2E capture exited $status after $(( $(date +%s) - started ))s with $E2E_WORKERS workers."
+                  if [ -f .e2e/summary.md ]; then
+                    { echo "### E2E $E2E_PLATFORM${ARTIFACT_SCOPE:-} capture (${SCREENSHOT_DEVICE})"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+                  fi
+                  # An exit code of 0 is not evidence that cells ran: the report must say so.
+                  if [ "$status" = 0 ]; then
+                    if [ ! -f .e2e/report.json ]; then
+                      echo "::error::The e2e command exited 0 but wrote no report (.e2e/report.json), so there is no evidence any cell ran."
+                      status=1
+                    elif ! counts=$(jq -er '.run | select(.status != null) | [.summary.executed // 0, .summary.failed // 0] as $n | select(all($n[]; type == "number" and . == floor and . >= 0)) | "\(.status) \($n[0]) \($n[1])"' .e2e/report.json 2>/dev/null); then
+                      echo "::error::The e2e report (.e2e/report.json) has no run status and summary with whole-number counts."
+                      status=1
+                    else
+                      read -r run_status executed failed <<< "$counts"
+                      echo "E2E report: $run_status, $executed executed, $failed failed." | tee -a "$GITHUB_STEP_SUMMARY"
+                      if [ "$executed" -lt 1 ]; then
+                        echo "::error::The e2e capture exited 0 but executed no test."
+                        status=1
+                      elif [ "$run_status" != passed ] || [ "$failed" -gt 0 ]; then
+                        echo "::error::The e2e report did not pass ($run_status, $failed failed) although the command exited 0."
+                        status=1
+                      fi
+                    fi
+                  fi
+                  exit "$status"
+            - name: Check every planned capture was written
+              shell: bash
+              env:
+                  SCREENSHOT_PLAN: ${{ steps.plan.outputs.plan }}
+              run: |
+                  set -euo pipefail
+                  # A passing report is not a capture: every planned cell must have left a PNG at its path.
+                  missing=0
+                  while IFS= read -r path; do
+                    if [ ! -s "$path" ] || [ "$(head -c 8 "$path" | od -An -tx1 | tr -d ' \n')" != 89504e470d0a1a0a ]; then
+                      echo "::error::No PNG was captured at $path."
+                      missing=$((missing + 1))
+                    fi
+                  done < <(jq -r '.[].path' "$SCREENSHOT_PLAN")
+                  total=$(jq 'length' "$SCREENSHOT_PLAN")
+                  if [ "$missing" -gt 0 ]; then
+                    echo "::error::$missing of $total planned captures are missing."
+                    exit 1
+                  fi
+                  echo "All $total planned captures were written."
+            - name: Run post-capture-command
+              if: inputs.post-capture-command != ''
+              shell: bash
+              env:
+                  SCREENSHOTS_OUTPUT_DIR: ${{ github.workspace }}/screenshots-output
+                  DEVICE_SLUG: ${{ steps.plan.outputs.device-slug }}
+                  POST_CAPTURE_COMMAND: ${{ inputs.post-capture-command }}
+              run: eval "$POST_CAPTURE_COMMAND"
+            - name: Release the emulators the capture left leased
+              if: ${{ always() && steps.run.outcome != 'skipped' }}
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.0 # v5.0.0
+              with:
+                  mode: release
+                  platform: android
+                  e2e-dir: ${{ inputs.e2e-dir }}
+                  simlock-url: ${{ inputs.simlock-url }}
+                  simlock-token: ${{ secrets.simlock-token }}
+            - name: Upload raw screenshots (including partial results from a failed capture)
+              if: always() && steps.plan.outputs.device-slug != ''
+              uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+              with:
+                  name: raw-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-android-${{ steps.plan.outputs.device-slug }}
+                  path: screenshots-output/raw/**
+                  if-no-files-found: warn
+                  retention-days: 14
+            - name: Upload the e2e report
+              if: ${{ always() && steps.run.outcome != 'skipped' }}
+              uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+              with:
+                  name: e2e-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-android-${{ steps.plan.outputs.device-slug }}
                   path: ${{ inputs.e2e-dir }}/.e2e
                   retention-days: 14
                   include-hidden-files: true
@@ -2162,7 +2553,7 @@ jobs:
     capture-android:
         name: Capture Android (${{ matrix.entry.device }})
         needs: [validate-manifest, plan-android, build-android]
-        if: ${{ !cancelled() && needs.validate-manifest.outputs.has-android == 'true' && needs.plan-android.result == 'success' && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') }}
+        if: ${{ !cancelled() && inputs.android-driver != 'simlock' && needs.validate-manifest.outputs.has-android == 'true' && needs.plan-android.result == 'success' && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') }}
         runs-on: ${{ fromJSON(inputs.android-capture-runner-labels) }}
         timeout-minutes: ${{ inputs.android-capture-timeout-minutes }}
         strategy:
@@ -2182,8 +2573,8 @@ jobs:
 
             - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
               with:
-                  name: store-screenshots-apk-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}
-                  path: .ci-artifacts/store-screenshots-apk-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}
+                  name: store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}
+                  path: .ci-artifacts/store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}
 
             - name: Validate android-driver against this runner
               shell: bash
@@ -2218,7 +2609,7 @@ jobs:
               uses: rnw-community/mobile-ci/actions/redroid-container@v5.0.0 # v5.0.0
               with:
                   mode: start
-                  container-name: redroid-screenshots-${{ strategy.job-index }}
+                  container-name: redroid-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-${{ strategy.job-index }}
                   image: ${{ inputs.redroid-image }}
                   memory: ${{ inputs.redroid-memory }}
                   cpus: ${{ inputs.redroid-cpus }}
@@ -2240,6 +2631,7 @@ jobs:
                   ram-size: ${{ inputs.emulator-ram-size }}
                   heap-size: ${{ inputs.emulator-heap-size }}
                   cores: ${{ inputs.emulator-cores }}
+                  emulator-options: ${{ inputs.emulator-options }}
                   emulator-slots-dir: ${{ inputs.emulator-slots-dir }}
                   emulator-slot-timeout-minutes: ${{ inputs.emulator-slot-timeout-minutes }}
 
@@ -2248,7 +2640,7 @@ jobs:
               uses: rnw-community/mobile-ci/actions/capture-screenshots-android@v5.0.0 # v5.0.0
               with:
                   android-serial: ${{ inputs.android-driver == 'avd' && steps.emulator.outputs.android-serial || steps.redroid.outputs.android-serial }}
-                  apk-path: .ci-artifacts/store-screenshots-apk-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}/app-release.apk
+                  apk-path: .ci-artifacts/store-screenshots-apk${{ needs.validate-manifest.outputs.artifact-scope }}-${{ fromJSON(needs.validate-manifest.outputs.android-target).name }}/app-release.apk
                   app-id: ${{ fromJSON(needs.validate-manifest.outputs.android-target).appId }}
                   scenes: ${{ needs.validate-manifest.outputs.capture-scenes }}
                   device-name: ${{ matrix.entry.device }}
@@ -2275,7 +2667,7 @@ jobs:
               if: always() && steps.capture.outputs.device-slug != ''
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: raw-screenshots-android-${{ steps.capture.outputs.device-slug }}
+                  name: raw-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-android-${{ steps.capture.outputs.device-slug }}
                   path: screenshots-output/raw/**
                   if-no-files-found: warn
                   retention-days: 14
@@ -2285,7 +2677,7 @@ jobs:
               uses: rnw-community/mobile-ci/actions/redroid-container@v5.0.0 # v5.0.0
               with:
                   mode: teardown
-                  container-name: redroid-screenshots-${{ strategy.job-index }}
+                  container-name: redroid-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-${{ strategy.job-index }}
 
             - name: android-emulator (stop)
               if: always() && inputs.android-driver == 'avd'
@@ -2295,12 +2687,12 @@ jobs:
 
     upload:
         name: Upload screenshots
-        needs: [validate-manifest, capture-ios, capture-android]
+        needs: [validate-manifest, capture-ios, capture-android, capture-android-e2e]
         if: >-
             always() && needs.validate-manifest.outputs.upload-screenshots == 'true' &&
             needs.validate-manifest.result == 'success' &&
             (needs.capture-ios.result == 'success' || needs.validate-manifest.outputs.has-ios != 'true') &&
-            (needs.capture-android.result == 'success' || needs.validate-manifest.outputs.has-android != 'true')
+            ((inputs.android-driver == 'simlock' && needs.capture-android-e2e.result || needs.capture-android.result) == 'success' || needs.validate-manifest.outputs.has-android != 'true')
         runs-on: ${{ fromJSON(inputs.upload-runner-labels != '' && inputs.upload-runner-labels || inputs.runner-labels) }}
         env:
             EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -2319,7 +2711,7 @@ jobs:
               env:
                   UPLOAD_COMMAND: ${{ needs.validate-manifest.outputs.upload-command }}
                   CAPTURE_IOS_RESULT: ${{ needs.capture-ios.result }}
-                  CAPTURE_ANDROID_RESULT: ${{ needs.capture-android.result }}
+                  CAPTURE_ANDROID_RESULT: ${{ inputs.android-driver == 'simlock' && needs.capture-android-e2e.result || needs.capture-android.result }}
                   ASC_DEDUPE: ${{ needs.validate-manifest.outputs.asc-dedupe-screenshots }}
                   IOS_TARGET: ${{ needs.validate-manifest.outputs.ios-target }}
               run: |
@@ -2398,15 +2790,15 @@ jobs:
                   pm=''
                   case "$PACKAGE_MANAGER" in
                     '') ;;
-                    yarn|pnpm|npm) pm="$PACKAGE_MANAGER" ;;
+                    yarn|pnpm|npm|bun) pm="$PACKAGE_MANAGER" ;;
                     *)
-                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm or npm; got '$PACKAGE_MANAGER'."
+                      echo "::error::package-manager must be '' (auto-detect), yarn, pnpm, npm or bun; got '$PACKAGE_MANAGER'."
                       exit 1
                       ;;
                   esac
                   declared=''
                   declared_version=''
-                  if { [ -z "$pm" ] || [ "$pm" = pnpm ]; } && [ -f package.json ]; then
+                  if { [ -z "$pm" ] || [ "$pm" = pnpm ] || [ "$pm" = bun ]; } && [ -f package.json ]; then
                     if command -v jq >/dev/null 2>&1; then
                       declared_spec="$(jq -r '
                         (try (.devEngines.packageManager) catch null) as $raw
@@ -2429,9 +2821,9 @@ jobs:
                   fi
                   if [ -z "$pm" ] && [ -n "$declared" ]; then
                     case "$declared" in
-                      yarn|pnpm|npm) pm="$declared" ;;
+                      yarn|pnpm|npm|bun) pm="$declared" ;;
                       *)
-                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm or npm; set the package-manager input explicitly."
+                        echo "::error::package.json declares package manager '$declared', which is not yarn, pnpm, npm or bun; set the package-manager input explicitly."
                         exit 1
                         ;;
                     esac
@@ -2447,8 +2839,14 @@ jobs:
                       if [ -f package-lock.json ]; then lockfiles="${lockfiles}package-lock.json "; fi
                       if [ -f npm-shrinkwrap.json ]; then lockfiles="${lockfiles}npm-shrinkwrap.json "; fi
                     fi
+                    if [ -f bun.lock ] || [ -f bun.lockb ]; then
+                      pm=bun
+                      lockfile_count=$((lockfile_count + 1))
+                      if [ -f bun.lock ]; then lockfiles="${lockfiles}bun.lock "; fi
+                      if [ -f bun.lockb ]; then lockfiles="${lockfiles}bun.lockb "; fi
+                    fi
                     if [ "$lockfile_count" -eq 0 ]; then
-                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json or npm-shrinkwrap.json at the repository root. Set the package-manager input explicitly."
+                      echo "::error::Cannot resolve the package manager: package.json declares none and there is no yarn.lock, pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, bun.lock or bun.lockb at the repository root. Set the package-manager input explicitly."
                       exit 1
                     fi
                     if [ "$lockfile_count" -gt 1 ]; then
@@ -2464,6 +2862,7 @@ jobs:
                     case "$pm" in
                       yarn) wanted='yarn.lock' ;;
                       pnpm) wanted='pnpm-lock.yaml' ;;
+                      bun) wanted='bun.lock bun.lockb' ;;
                       *) wanted='package-lock.json npm-shrinkwrap.json' ;;
                     esac
                     found=''
@@ -2477,10 +2876,21 @@ jobs:
                   fi
                   echo "Resolved package manager: $pm"
                   echo "pm=$pm" >> "$GITHUB_OUTPUT"
+                  if [ "$pm" = bun ] && [ "$declared" = bun ] && [ -n "$declared_version" ]; then
+                    echo "Declared Bun version: $declared_version"
+                    echo "bun-version=$declared_version" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Setup pnpm
               if: steps.package-manager.outputs.pm == 'pnpm'
               uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+            - name: Setup Bun
+              if: steps.package-manager.outputs.pm == 'bun'
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ steps.package-manager.outputs.bun-version }}
+                  bun-version-file: package.json
 
             - name: Setup Node
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -2488,9 +2898,16 @@ jobs:
                   node-version: ${{ inputs.node-version }}
 
             - name: Enable corepack
-              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm'
+              if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'
               shell: bash
               run: corepack enable
+
+            - name: Restore install cache
+              id: install-cache
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
+              with:
+                  paths: ${{ inputs.install-cache-paths }}
+                  key: ${{ inputs.install-cache-key }}
 
             - name: Install dependencies
               shell: bash
@@ -2498,10 +2915,19 @@ jobs:
                   INSTALL_COMMAND: ${{ needs.validate-manifest.outputs.install-command }}
               run: eval "$INSTALL_COMMAND"
 
+            - name: Save install cache
+              if: github.event_name != 'pull_request' && steps.install-cache.outputs.cache-key != '' && steps.install-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              timeout-minutes: 10
+              continue-on-error: true
+              with:
+                  path: ${{ steps.install-cache.outputs.paths }}
+                  key: ${{ steps.install-cache.outputs.cache-key }}
+
             - name: Download raw screenshots
               uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
               with:
-                  pattern: raw-screenshots-*
+                  pattern: raw-screenshots${{ needs.validate-manifest.outputs.artifact-scope }}-*
                   path: ${{ needs.validate-manifest.outputs.ios-target != '' && fromJSON(needs.validate-manifest.outputs.ios-target).appDir || fromJSON(needs.validate-manifest.outputs.android-target).appDir }}/${{ needs.validate-manifest.outputs.screenshots-download-dir }}
                   merge-multiple: true
 
@@ -2518,6 +2944,7 @@ jobs:
               if: needs.validate-manifest.outputs.apple-screenshot-slots != ''
               shell: bash
               env:
+                  ARTIFACT_SCOPE: ${{ needs.validate-manifest.outputs.artifact-scope }}
                   APPLE_SCREENSHOT_SLOTS: ${{ needs.validate-manifest.outputs.apple-screenshot-slots }}
                   DOWNLOAD_ROOT: ${{ needs.validate-manifest.outputs.ios-target != '' && fromJSON(needs.validate-manifest.outputs.ios-target).appDir || fromJSON(needs.validate-manifest.outputs.android-target).appDir }}/${{ needs.validate-manifest.outputs.screenshots-download-dir }}
               run: |
@@ -2574,7 +3001,7 @@ jobs:
                           print(f"::error::'{path}' ({resolution}) does not resolve to any apple-screenshot-slots entry (WxH and HxW both checked).")
                       sys.exit(1)
                   with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
-                      f.write('### apple-screenshot-slots coverage\n')
+                      f.write(f"### apple-screenshot-slots{os.environ.get('ARTIFACT_SCOPE', '')} coverage\n")
                       f.write('| Slot | Screenshots |\n')
                       f.write('| --- | --- |\n')
                       for label in sorted(counts):
@@ -2634,7 +3061,7 @@ jobs:
 
     status:
         name: Store screenshots result
-        needs: [validate-manifest, plan-ios, build-ios, plan-android, build-android, capture-ios, capture-android, upload]
+        needs: [validate-manifest, plan-ios, build-ios, plan-android, build-android, capture-ios, capture-android, capture-android-e2e, upload]
         if: always()
         runs-on: ${{ fromJSON(inputs.control-runner-labels) }}
         outputs:
@@ -2654,7 +3081,7 @@ jobs:
                   NATIVE_TARGETS_ANDROID: ${{ needs.plan-android.outputs.native-targets }}
                   BUILD_ANDROID_RESULT: ${{ needs.build-android.result }}
                   CAPTURE_IOS_RESULT: ${{ needs.capture-ios.result }}
-                  CAPTURE_ANDROID_RESULT: ${{ needs.capture-android.result }}
+                  CAPTURE_ANDROID_RESULT: ${{ inputs.android-driver == 'simlock' && needs.capture-android-e2e.result || needs.capture-android.result }}
                   UPLOAD_ENABLED: ${{ needs.validate-manifest.outputs.upload-screenshots }}
                   UPLOAD_RESULT: ${{ needs.upload.result }}
               run: |

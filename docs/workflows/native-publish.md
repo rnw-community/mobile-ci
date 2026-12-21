@@ -48,8 +48,10 @@ decided `ota` passes it without building.
 | `app-dir`                          | **yes**  | —                                        | App directory containing `app.json`/`eas.json` (and `android`/`ios` once prebuilt). |
 | `node-version`                     | no       | `22`                                     | Node version for `actions/setup-node`. |
 | `install-command`                  | no       | `yarn install --immutable`                | JS dependency install command. |
+| `install-cache-paths` | no | `''` | Newline-separated paths or globs, relative to the repository root, that `install-command`'s dependency scripts download outside the package manager's store (e.g. a postinstall fetching native binaries into its own package directory). Restored before the install, saved after it off pull requests on a miss; a failed restore or save never fails the job. Empty turns it off. See [`install-cache`](../../actions/install-cache/README.md). |
+| `install-cache-key` | no | `''` | Key for `install-cache-paths`, prefixed `install-cache-v1-<runner os>-`; set both or neither. Change it whenever the downloaded files change, e.g. with the dependency's version. |
 | `enable-corepack`                  | no       | `true`                                    | Run `corepack enable` before install. Skipped when the resolved package manager is `pnpm` (provisioned by `pnpm/action-setup`). |
-| `package-manager`                  | no       | `''` (auto-detect)                        | Override the JS package manager (`yarn`, `pnpm`, `npm`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm provisioning and, in the jobs that configure one, `actions/setup-node`'s `cache:` — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`. See [Package manager](../../README.md#package-manager). |
+| `package-manager`                  | no       | `''` (auto-detect)                        | Override the JS package manager (`yarn`, `pnpm`, `npm`, `bun`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json` / `bun.lock` or `bun.lockb`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm and bun provisioning and, in the jobs that configure one, `actions/setup-node`'s `cache:` — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`; resolving to `bun` sets up the bun version `package.json` declares. See [Package manager](../../README.md#package-manager). |
 | `build-command`                    | no       | `''`                                      | Optional workspace JS build command run at repo root before publishing. |
 | `eas-cli-version`                  | no       | `20.5.1`                                  | Pinned `eas-cli` npm version invoked via `npx eas-cli@<version>`. |
 | `build-profile`                    | no       | `production`                              | EAS build profile (`eas.json` `build.<profile>`) used for both platforms, and the default of a `targets` entry's `buildProfile`. |
@@ -76,6 +78,7 @@ decided `ota` passes it without building.
 | `lint-timeout-minutes`             | no       | `30`                                      | `android-lint-gate` job timeout. |
 | `android-lint-gate-gradle-args`    | no       | `''`                                      | Extra whitespace-split arguments appended after `:app:lintVitalRelease` in the `android-lint-gate` job, e.g. `-PreactNativeArchitectures=arm64-v8a`. Not shell-quoted. |
 | `android-lint-gate-gradle-cache`   | no       | `true`                                    | Restore/save the Gradle User Home (`caches` + `wrapper`) in the `android-lint-gate` job via `gradle/actions/setup-gradle` with `cache-provider: basic`. Saved only from default-branch runs, read-only elsewhere. `false` skips `setup-gradle` entirely. See [Android lint gate](#android-lint-gate-gradle-cache-and-reports). |
+| `ios-background-modes`             | no       | `''`                                      | Whitespace- or comma-separated `UIBackgroundModes` the iOS app may ship, e.g. `processing remote-notification`, or the literal `none` when the app must declare no background modes (`none` cannot be combined with modes). After `eas build`, the built `.ipa`'s `Info.plist` is read and `ios-publish` fails when its `UIBackgroundModes` differ from this set (extra and missing modes are both named), before the artifact upload and `eas submit`. Empty skips the check. See [iOS background modes](#ios-background-modes). |
 | `credentials-source`               | no       | `secrets`                                 | `secrets` requires `ASC_API_KEY` / `ASC_KEY_ID` / `ASC_ISSUER_ID` (iOS) and `GOOGLE_SERVICE_ACCOUNT_JSON` (Android). `eas` makes them optional and lets `eas build` / `eas submit` use the credentials stored on EAS. `EXPO_TOKEN` stays required. Fails closed on any other value. See [Credentials](#credentials). |
 | `record-scope`                     | no       | `''`                                      | Names this call's store build record (`store-record-<record-scope>.json`), its build and marker artifacts and its concurrency group, so one call per brand in a matrix cannot overwrite, queue behind or cancel another; calls that share a run must each set a distinct, non-empty value. `[A-Za-z0-9._]` with single `-` between them; anything else fails the plan job. Empty keeps the `app-dir` names. See [One call per brand](#one-call-per-brand-record-scope). |
 | `publish-env`                      | no       | `''`                                      | Newline-separated `KEY=VALUE` pairs of non-secret env appended to `$GITHUB_ENV` at the start of `ios-publish`, `android-lint-gate`, and `android-publish`, after the resolved `eas.json` profile env (overriding it outside `eas build`, with a warning when the values differ) and before `eas build`/`eas submit` (or, for `android-lint-gate`, `expo prebuild`) and the pre/post-submit-command hooks. Rejects (fails closed) any line without `=` or whose name does not match `^[A-Za-z_][A-Za-z0-9_]*$`. For secret values use the `EAS_EXTRA_ENV` secret instead — inputs are not masked in logs. |
@@ -472,6 +475,31 @@ platform need not declare the other's secrets), but each enabled publish job
 validates its own required secrets at the start of the job and fails fast
 with a clear error if any are missing. Pass them via `secrets: inherit` or an
 explicit `secrets:` block in the caller workflow.
+
+## iOS background modes
+
+An iOS app is reviewed against Guideline 2.5.4: every `UIBackgroundModes`
+entry must serve a feature App Review can see. A library's Expo config plugin
+can add a mode on its own; one rejection came from a plugin that added `audio`
+to an app that plays no audio, so the build in review declared a background
+mode the app never used. The mode lives only in the generated `Info.plist`, so
+nothing in the repository's source diff showed it.
+
+Set `ios-background-modes` to the exact modes the app is allowed to ship, for
+example `processing remote-notification`, or to `none` when it must declare no
+background mode at all. Right after `eas build --local`, `ios-publish` extracts
+`Payload/*.app/Info.plist` from the built `.ipa` and parses it with Python's
+`plistlib` (binary and XML plists alike; `python3` must be on the runner's
+`PATH`, as it is with the Xcode command line tools). An absent
+`UIBackgroundModes` key is the empty set; a key that is not an array of
+non-empty strings without whitespace fails the job, naming the bad value. The
+modes are compared with the declared set, ignoring order and separators, and
+any difference fails the job before the build is uploaded or submitted. An
+extra mode is named with a pointer to Guideline 2.5.4: allow it only if the app
+has a feature that needs it, otherwise remove it, typically from the config
+plugin option that added it. A declared mode the build lacks is named too.
+Leave the input empty to skip the check; a value with no mode and no `none` is
+invalid and fails.
 
 ## Android lint gate: Gradle cache and reports
 

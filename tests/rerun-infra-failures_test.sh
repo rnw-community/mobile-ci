@@ -30,7 +30,12 @@ spec.loader.exec_module(metrics)
 root = Path(os.environ['FIXTURES'])
 put = lambda path, data: (root / f'{metrics.Api._slug(path)}.json').write_text(json.dumps(data))
 run = json.loads(os.environ['RUN'])
+run = {'id': 7, 'workflow_id': 3, 'run_number': 7, 'event': 'push', 'head_branch': 'main', 'head_sha': 'current', **run}
 put('/repos/o/r/actions/runs/7', run)
+put('/repos/o/r/git/ref/heads/main', {'object': {'sha': 'current'}})
+put('/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1', {'workflow_runs': [run]})
+for path, data in json.loads(os.environ.get('FRESHNESS', '{}')).items():
+    put(path, data)
 jobs = []
 for line in filter(None, os.environ['JOBS'].splitlines()):
     job_id, name, conclusion, annotation = line.split('|')
@@ -42,7 +47,7 @@ PYTHON
 }
 classify() {
     run_step "$workspace" GITHUB_ACTION_PATH="$REPO_ROOT/actions/rerun-infra-failures" CI_METRICS_FIXTURES="$fixtures" \
-        GH_TOKEN=token REPOSITORY=o/r RUN_ID=7 MAX_ATTEMPTS=1 DRY_RUN=false "$@"
+        GH_TOKEN=token REPOSITORY=o/r RUN_ID=7 MAX_ATTEMPTS=1 DRY_RUN=false SCOPE=failed-jobs "$@"
 }
 posts() {
     cat "$fixtures/posts.log" 2>/dev/null || true
@@ -87,6 +92,11 @@ case_start "an action's own 'Infrastructure failure:' annotation is infra"
 scenario "$FAILED" "1|E2E suite (a)|failure|Infrastructure failure: emulator 'emulator-5554' is gone (adb get-state: 'no answer') after 'a.flow.yaml', so shard 0 stops; its 2 remaining flow(s) were not run.^^Process completed with exit code 1."
 classify
 if assert_equals rerun "$(step_output "$workspace" decision)" decision; then pass_case; fi
+
+case_start "e2e-suite's 'Setup failure:' annotation is the project's, never retried"
+scenario "$FAILED" "1|E2E suite (e2e)|failure|Setup failure: the e2e project's setup, not the farm, stopped the run before any test: simlockDevices: the farm at https://farm.test speaks agent-device RPC protocol 3 (agent-device 0.21.41), which refuses agent-device clients older than 0.21.40. @e2e-dev/mobile loads agent-device 0.21.35.^^Process completed with exit code 3."
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision && assert_equals '' "$(posts)" 'no rerun request'; then pass_case; fi
 
 case_start 'a failed job with no annotation counts as a test failure'
 scenario "$FAILED" "1|E2E suite (a)|failure|$LOST
@@ -173,7 +183,7 @@ case_start 'an e2e run that ended in an infrastructure error, with no report and
 suite="$(new_workspace "$REPO_ROOT/actions/e2e-suite/action.yml" 'Run the e2e suite')"
 stub "$suite" curl 'exit 7'
 mkdir -p "$suite/work/Base.app"
-run_step "$suite" E2E_PLATFORM=ios E2E_COMMAND='exit 3' E2E_APP_PATH="$suite/work/Base.app" E2E_WORKERS=1 E2E_SHADOW=false SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t
+run_step "$suite" E2E_PLATFORM=ios E2E_COMMAND='exit 3' E2E_APP_PATH="$suite/work/Base.app" E2E_WORKERS=1 E2E_CAPACITY_WAIT_MINUTES=10 E2E_FULL_CAPACITY_WAIT_MINUTES=5 E2E_JOB_TIMEOUT_MINUTES=0 E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t
 e2e_annotations="$(sed -n 's/^::error:://p' "$suite/log")"
 scenario "$FAILED" "1|iOS E2E / E2E suite (e2e)|failure|notice:The farm has 5 free ios devices; running 5 workers instead of 10.^^$e2e_annotations^^Process completed with exit code 3.
 2|iOS E2E / iOS E2E result|failure|Process completed with exit code 1.^^Required jobs did not succeed: e2e suite (result: failure).
@@ -187,7 +197,7 @@ case_start 'an e2e run whose tests failed stays a test failure'
 suite="$(new_workspace "$REPO_ROOT/actions/e2e-suite/action.yml" 'Run the e2e suite')"
 stub "$suite" curl 'exit 7'
 mkdir -p "$suite/work/Base.app"
-run_step "$suite" E2E_PLATFORM=ios E2E_COMMAND="mkdir -p .e2e; printf '%s' '{\"run\":{\"status\":\"failed\",\"errors\":[],\"summary\":{\"executed\":3,\"failed\":1}}}' > .e2e/report.json; exit 1" E2E_APP_PATH="$suite/work/Base.app" E2E_WORKERS=1 E2E_SHADOW=false SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t
+run_step "$suite" E2E_PLATFORM=ios E2E_COMMAND="mkdir -p .e2e; printf '%s' '{\"run\":{\"status\":\"failed\",\"errors\":[],\"summary\":{\"executed\":3,\"failed\":1}}}' > .e2e/report.json; exit 1" E2E_APP_PATH="$suite/work/Base.app" E2E_WORKERS=1 E2E_CAPACITY_WAIT_MINUTES=10 E2E_FULL_CAPACITY_WAIT_MINUTES=5 E2E_JOB_TIMEOUT_MINUTES=0 E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t
 e2e_annotations="$(sed -n 's/^::error:://p' "$suite/log")"
 scenario "$FAILED" "1|iOS E2E / E2E suite (e2e)|failure|$e2e_annotations^^Process completed with exit code 1."
 classify
@@ -217,14 +227,158 @@ if assert_equals nothing-failed "$passed" 'successful run' \
     && assert_equals not-finished "$(step_output "$workspace" decision)" 'unfinished run' \
     && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
 
+case_start 'scope all re-runs the whole run, so a failed job can download what an earlier attempt uploaded'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|$LOST"
+classify SCOPE=all
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a superseded push head never re-runs the whole run'
+FRESHNESS='{"/repos/o/r/git/ref/heads/main":{"object":{"sha":"new"}}}' scenario "$FAILED" "1|Deploy|failure|$LOST"
+classify SCOPE=all
+if assert_equals 0 "$STEP_STATUS" status \
+    && assert_equals superseded "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request' \
+    && assert_contains "$(cat "$workspace/summary")" 'head' summary; then pass_case; fi
+
+PR_RUN='{"status":"completed","conclusion":"failure","event":"pull_request","head_sha":"current","pull_requests":[{"number":9}]}'
+case_start 'a current open PR head can re-run'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}}}' scenario "$PR_RUN" "1|Test|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a PR without run associations is found by its head branch'
+FRESHNESS='{"/repos/o/r/pulls?state=open&head=o%3Amain&per_page=100&page=1":[{"number":9}],"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request","head_repository":{"owner":{"login":"o"}},"pull_requests":[]}' "1|Test|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a superseded PR head never re-runs'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"new"}}}' scenario "$PR_RUN" "1|Test|failure|$LOST"
+classify SCOPE=all
+if assert_equals 0 "$STEP_STATUS" status \
+    && assert_equals superseded "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a push and a newer pull request at the same SHA both need their checks'
+FRESHNESS='{"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"pull_request","head_sha":"current"}]}}' scenario '{"status":"completed","conclusion":"failure"}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a newer same-event run at the same SHA does not supersede'
+FRESHNESS='{"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"push","head_sha":"current"}]}}' scenario '{"status":"completed","conclusion":"failure"}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a newer same-event run at a different SHA supersedes'
+FRESHNESS='{"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"push","head_sha":"new"}]}}' scenario '{"status":"completed","conclusion":"failure"}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals superseded "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a newer workflow_dispatch run does not supersede a push'
+FRESHNESS='{"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"workflow_dispatch","head_sha":"new"}]}}' scenario '{"status":"completed","conclusion":"failure"}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a newer schedule run does not supersede a push'
+FRESHNESS='{"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"schedule","head_sha":"new"}]}}' scenario '{"status":"completed","conclusion":"failure"}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a current target PR retries without an association head SHA'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"current","pull_requests":[{"number":9}]}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a target PR ignores a newer run for another PR without an association head SHA'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}},"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"pull_request_target","head_sha":"new","pull_requests":[{"number":10}]}]}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"current","pull_requests":[{"number":9}]}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a current target PR retries with an association head SHA'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"current","pull_requests":[{"number":9,"head":{"sha":"current"}}]}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a target PR ignores a newer run for another PR with an association head SHA'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}},"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"pull_request_target","head_sha":"new","pull_requests":[{"number":10}]}]}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"current","pull_requests":[{"number":9,"head":{"sha":"current"}}]}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a target PR without an association head SHA skips a newer target run for that PR'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}},"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8,"event":"pull_request_target","head_sha":"new","pull_requests":[{"number":9}]}]}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"current","pull_requests":[{"number":9}]}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals superseded "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a target PR with a stale run head is superseded'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"old","pull_requests":[{"number":9,"head":{"sha":"current"}}]}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals superseded "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+
+FORK_TARGET_RUN='{"status":"completed","conclusion":"failure","event":"pull_request_target","head_branch":"feature","head_sha":"current","head_repository":{"owner":{"login":"fork-owner"},"full_name":"fork-owner/r"},"pull_requests":[]}'
+case_start 'a fork target run without associations retries its current PR head'
+FRESHNESS='{"/repos/o/r/pulls?state=open&head=fork-owner%3Afeature&per_page=100&page=1":[{"number":9}],"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"current"}},"/repos/o/r/actions/workflows/3/runs?branch=feature&per_page=100&page=1":{"workflow_runs":[]}}' scenario "$FORK_TARGET_RUN" "1|Deploy|failure|$LOST"
+classify
+if assert_equals 0 "$STEP_STATUS" status \
+    && assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a fork target run without associations skips its superseded PR head'
+FRESHNESS='{"/repos/o/r/pulls?state=open&head=fork-owner%3Afeature&per_page=100&page=1":[{"number":9}],"/repos/o/r/pulls/9":{"state":"open","head":{"sha":"new"}}}' scenario "$FORK_TARGET_RUN" "1|Deploy|failure|$LOST"
+classify SCOPE=all
+if assert_equals 0 "$STEP_STATUS" status \
+    && assert_equals superseded "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a target PR with an incomplete API response fails closed'
+FRESHNESS='{"/repos/o/r/pulls/9":{"state":"open","head":{}}}' scenario '{"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"current","pull_requests":[{"number":9}]}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals freshness-check-failed "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'malformed newer runs fail closed'
+FRESHNESS='{"/repos/o/r/actions/workflows/3/runs?branch=main&per_page=100&page=1":{"workflow_runs":[{"id":8,"run_number":8}]}}' scenario '{"status":"completed","conclusion":"failure"}' "1|Deploy|failure|$LOST"
+classify
+if assert_equals freshness-check-failed "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+
+case_start 'a failed freshness API response skips with a warning'
+FRESHNESS='{"/repos/o/r/git/ref/heads/main":null}' scenario "$FAILED" "1|Deploy|failure|$LOST"
+classify
+if assert_equals 0 "$STEP_STATUS" status \
+    && assert_equals freshness-check-failed "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request' \
+    && assert_contains "$(cat "$workspace/log")" '::warning::' log; then pass_case; fi
+
+case_start 'a freshness API parse error skips with a warning'
+scenario "$FAILED" "1|Deploy|failure|$LOST"
+printf 'invalid JSON' > "$fixtures/repos_o_r_git_ref_heads_main.json"
+classify
+if assert_equals 0 "$STEP_STATUS" status \
+    && assert_equals freshness-check-failed "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request' \
+    && assert_contains "$(cat "$workspace/log")" '::warning::' log; then pass_case; fi
+
 case_start 'malformed inputs fail closed before any request'
 scenario "$FAILED" "1|E2E suite (a)|failure|$LOST"
 statuses=''
-for override in 'RUN_ID=abc' 'REPOSITORY=bad' 'MAX_ATTEMPTS=0' 'DRY_RUN=yes'; do
+for override in 'RUN_ID=abc' 'REPOSITORY=bad' 'MAX_ATTEMPTS=0' 'DRY_RUN=yes' 'SCOPE=failed'; do
     classify "$override"
     statuses="$statuses$STEP_STATUS"
 done
-if assert_equals 1111 "$statuses" statuses && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
+if assert_equals 11111 "$statuses" statuses && assert_equals '' "$(posts)" 'rerun request'; then pass_case; fi
 
 case_start 'the action re-runs with the classifier the metrics report uses'
 assert_contains "$(cat "$REPO_ROOT/actions/rerun-infra-failures/rerun.py")" "'scripts' / 'ci-metrics.py'" 'shared classifier' && pass_case

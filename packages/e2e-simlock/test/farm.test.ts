@@ -36,7 +36,16 @@ describe('UPLOAD_CUT', () => {
 
 describe('FARM_DOWN', () => {
     it('matches farm-wide failures and not a device failure', () => {
-        for (const down of ['not connected to the gateway', 'No worker connected', 'Remote daemon is unavailable', 'connect ECONNREFUSED', 'ETIMEDOUT', 'fetch failed', 'error code: 522']) {
+        for (const down of [
+            'not connected to the gateway',
+            'No worker connected',
+            'refused by simlock: No worker in the fleet can currently serve this request',
+            'Remote daemon is unavailable',
+            'connect ECONNREFUSED',
+            'ETIMEDOUT',
+            'fetch failed',
+            'error code: 522'
+        ]) {
             assert.ok(FARM_DOWN.test(down), down);
         }
         for (const device of ['adb: failed to install app.apk', 'simctl install exited 1', 'error code: 404']) {
@@ -57,6 +66,19 @@ describe('freeDevices', () => {
         assert.equal(await freeDevices('https://farm.test/', 'tok', 'ios', fetchImpl), 1);
         assert.equal(await freeDevices('https://farm.test', 'tok', 'android', fetchImpl), 0);
         assert.deepEqual(seen[0], { url: 'https://farm.test/v1/status', auth: 'Bearer tok' });
+    });
+
+    it("caps the platform's free devices by the farm-wide slots, warm devices counting as free", async () => {
+        const capacity = { ios: { limit: 10, used: 10, warm: 1 }, android: { limit: 5, used: 3, warm: 0 } };
+        const answer = (global: object) => (async () => json({ capacity: { ...capacity, global } })) as typeof fetch;
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', answer({ maxRunning: 13, running: 12, reserved: 1, warm: 1 })), 1);
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', answer({ maxRunning: 13, running: 13, reserved: 0, warm: 0 })), 0);
+        assert.equal(await freeDevices('https://farm.test', 't', 'ios', answer({ maxRunning: 13, running: 11, reserved: 0, warm: 1 })), 1);
+    });
+
+    it('never counts shut-down devices against the farm-wide slots', async () => {
+        const status = { capacity: { ios: { limit: 10, used: 10, warm: 0 }, android: { limit: 5, used: 3, warm: 0 }, global: { maxRunning: 13, running: 10, reserved: 0, warm: 0 } } };
+        assert.equal(await freeDevices('https://farm.test', 't', 'android', (async () => json(status)) as typeof fetch), 2);
     });
 
     it('is undefined, never an error, when the farm does not say', async () => {
@@ -141,6 +163,39 @@ describe('allocateQueued', () => {
         assert.notEqual(ids[0], ids[1]);
         assert.deepEqual(released, [ids[0]]);
         assert.deepEqual(logs, ['simlock: lease request not served (error code: 524); waiting to ask again']);
+    });
+
+    it('waits out a farm whose daemon is briefly down, then asks again', async () => {
+        let calls = 0;
+        const { q, logs, pauses } = queue({
+            allocate: async () => {
+                calls += 1;
+                if (calls === 1) {
+                    throw new Error('Remote daemon is unavailable while preparing engine mobile for target "ios"');
+                }
+                return 'lease';
+            }
+        });
+        assert.equal(await allocateQueued(q), 'lease');
+        assert.equal(calls, 2);
+        assert.equal(pauses.length, 1);
+        assert.match(logs[0]!, /^simlock: lease request not served \(Remote daemon is unavailable/);
+    });
+
+    it('waits out a fleet whose only worker is drained, then asks again', async () => {
+        let calls = 0;
+        const { q, pauses } = queue({
+            allocate: async () => {
+                calls += 1;
+                if (calls === 1) {
+                    throw new Error('refused by simlock: No worker in the fleet can currently serve this request');
+                }
+                return 'lease';
+            }
+        });
+        assert.equal(await allocateQueued(q), 'lease');
+        assert.equal(calls, 2);
+        assert.equal(pauses.length, 1);
     });
 
     it('a cut-off whose release fails still asks again', async () => {

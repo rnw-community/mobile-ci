@@ -16,6 +16,7 @@ cache_workspace() {
     dir="$(new_workspace "$ACTION" "$STEP")"
     stub "$dir" pnpm 'echo /stores/pnpm'
     stub "$dir" npm 'echo /stores/npm'
+    stub "$dir" bun 'echo /stores/bun'
     # shellcheck disable=SC2016
     stub "$dir" yarn 'case "$1" in --version) echo "${FAKE_YARN_VERSION:-1.22.22}" ;; cache) echo /stores/yarn-classic ;; config) echo /stores/yarn-berry ;; esac'
     printf '%s\n' "$dir"
@@ -76,6 +77,21 @@ assert_equals 0 "$STEP_STATUS" 'exit status' \
     && assert_equals /stores/npm "$(step_output "$dir" path)" 'path' \
     && assert_contains "$(step_output "$dir" key)" "$(lock_hash "$dir/work/npm-shrinkwrap.json")" 'key' && pass_case
 
+case_start 'bun resolves bun pm cache and keys on bun.lock'
+dir="$(cache_workspace)"
+echo '{"lockfileVersion": 1}' > "$dir/work/bun.lock"
+resolve "$dir" bun
+assert_equals 0 "$STEP_STATUS" 'exit status' \
+    && assert_equals /stores/bun "$(step_output "$dir" path)" 'path' \
+    && assert_equals "node-pm-v1-macOS-ARM64-bun-$(lock_hash "$dir/work/bun.lock")" "$(step_output "$dir" key)" 'key' && pass_case
+
+case_start 'bun falls back to the binary bun.lockb when bun.lock is absent'
+dir="$(cache_workspace)"
+echo x > "$dir/work/bun.lockb"
+resolve "$dir" bun
+assert_equals 0 "$STEP_STATUS" 'exit status' \
+    && assert_contains "$(step_output "$dir" key)" "$(lock_hash "$dir/work/bun.lockb")" 'key' && pass_case
+
 case_start 'a missing lockfile fails closed'
 dir="$(cache_workspace)"
 resolve "$dir" pnpm
@@ -87,11 +103,11 @@ fi
 
 case_start 'an unsupported package manager fails closed'
 dir="$(cache_workspace)"
-resolve "$dir" bun
+resolve "$dir" deno
 if [ "$STEP_STATUS" -eq 0 ]; then
-    fail_case 'accepted bun'
+    fail_case 'accepted deno'
 else
-    assert_contains "$(cat "$dir/log")" "Unsupported package-manager 'bun'" 'error' && pass_case
+    assert_contains "$(cat "$dir/log")" "Unsupported package-manager 'deno'" 'error' && pass_case
 fi
 
 case_start 'an empty store path fails closed'

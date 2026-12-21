@@ -13,17 +13,13 @@ self-hosted runners, no EAS cloud builds, no `eas-cli`. Native fingerprinting
 uses the standalone [`@expo/fingerprint`](https://www.npmjs.com/package/@expo/fingerprint)
 package tokenlessly.
 
-**Zero secret custody in the test pipelines.** `ios-e2e.yml`,
-`android-e2e.yml`, and `seed-native-cache.yml` need no secrets at all —
-no `EXPO_TOKEN`, no signing credentials, nothing. Secrets only enter the
-picture in the opt-in distribution workflows — `native-publish.yml`,
-`native-dev-release.yml`, the EAS Update backend of `expo-ota-preview.yml`,
-`eas-channel-cleanup-reusable.yml`, and `store-screenshots.yml`'s upload —
-scoped to exactly the jobs that need them, and only for the platforms you
-enable.
+**Test credentials.** `ios-e2e.yml`, `android-e2e.yml` and store captures
+on the farm require `simlock-token` to lease devices. The warm-up in
+`seed-native-cache.yml` needs no secrets by default. These jobs run without
+`EXPO_TOKEN` or store signing credentials.
 
 **Released.** Exact `vX.Y.Z` tags are published, plus a floating major tag
-per major (`v5` is current, at `v5.0.0`; `v4` stays frozen at `v4.10.2`, `v3` at `v3.3.2`,
+per major (`v5` is current, at `v5.0.0`; `v4` stays frozen at `v4.20.0`, `v3` at `v3.3.2`,
 `v2` at `v2.3.0` and `v1` at `v1.23.1`) that
 moves with the latest release of that major — pin to an exact tag or a full
 commit SHA for reproducibility, or `@v5` to float. See
@@ -148,7 +144,7 @@ and checks every input, secret and permission against this commit.
 | OTA previews on pull requests | [`expo-ota-preview.yml`](docs/workflows/expo-ota-preview.md) | `ota-backend: github-release` (default; tokenless, **public repositories and previews only**) or `eas` (EAS Update; private repositories, and the only backend for production). See [Choosing an OTA backend](#choosing-an-ota-backend). |
 | Production OTA updates | the [`eas-update`](actions/eas-update/README.md) action, gated on `native-publish.yml`'s `decision` output | Run the job in a GitHub Environment with required reviewers. [`eas-channel-fingerprint`](actions/eas-channel-fingerprint/README.md) answers "can this commit ship as an OTA on channel X?" on its own. |
 | A gate against orphaning published OTAs | [`expo-fingerprint-guard.yml`](docs/workflows/expo-fingerprint-guard.md) | Fails a pull request that moves the native runtime fingerprint, unless labelled. |
-| Store screenshots | [`store-screenshots.yml`](docs/workflows/store-screenshots.md) | A `capture-scenes` manifest: iOS through your e2e project on a simlock farm, Android over adb; optional gated store upload. |
+| Store screenshots | [`store-screenshots.yml`](docs/workflows/store-screenshots.md) | A `capture-scenes` manifest: iOS through your e2e project on a simlock farm, Android on simlock or over adb; optional gated store upload. |
 | Cleanup | [`pr-closed-cleanup-reusable.yml`](docs/workflows/pr-closed-cleanup-reusable.md) + [`preview-sweep-reusable.yml`](docs/workflows/preview-sweep-reusable.md) (GitHub Release previews); [`eas-channel-cleanup-reusable.yml`](docs/workflows/eas-channel-cleanup-reusable.md) (EAS channels) | The first cancels a closed pull request's runs on a shared fleet, whatever else you use. |
 
 Every calling job needs a `permissions:` block granting at least what the
@@ -159,7 +155,7 @@ called workflow's jobs request — see the table in
 
 **Maestro is gone.** E2E tests and iOS store captures run one way: a tester-army
 suite from Linux against devices leased from a simlock farm. `v4` stays frozen at
-`v4.10.2`, so a caller on it keeps working until it moves.
+`v4.20.0`, so a caller on it keeps working until it moves.
 
 To move a caller to `@v5.0.0`:
 
@@ -181,13 +177,14 @@ To move a caller to `@v5.0.0`:
    `simslim-*` and `simulator-*`, in the config file too, where an unknown key fails
    closed. Pass `e2e-dir`, `simlock-url` and `simlock-token`. A `flow` scene, a
    `{"id", "env"}` locale object and a `seed-command` with iOS entries now fail closed,
-   as do iOS and Android entries in one call. An Android capture stays deep-link only.
+   as do iOS and Android entries in one call. For Android farm captures replace
+   `test-framework: e2e` with `android-driver: simlock`. Direct Android captures
+   (`avd` and `redroid`) still accept deep links only.
 5. Runner label: pass `trf-macos-arm64-4x7` (the shape label) rather than
    `macos-maestro` where a fleet advertises it.
 
-6. The Android native key moves once, because `build-android-app` changed. Run the
-   warm-up on the default branch right after bumping the pin, or the first Android
-   run compiles natively.
+6. If the resolved Android ABIs change, run the warm-up on the default branch
+   after bumping the pin. The new ABI set has its own native key.
 
 Removed actions: `run-maestro-ios`, `run-maestro-android`, `run-maestro-android-redroid`,
 `run-maestro-device-cloud`, `maestro-flow-timings`, `capture-screenshots-ios`, and
@@ -195,6 +192,133 @@ Removed actions: `run-maestro-ios`, `run-maestro-android`, `run-maestro-android-
 
 ## What changed in v4.x
 
+- **v4.20.0** — bun as a package manager: every reusable workflow that installs JS
+  dependencies resolves `bun` from the `package-manager` input, the root `package.json`
+  (`devEngines.packageManager` or `packageManager`) or a lone `bun.lock` / `bun.lockb`,
+  installs the declared version with `oven-sh/setup-bun` next to Node, and caches
+  `bun pm cache` in `node-pm-cache` keyed on that lockfile. Set `install-command` to
+  `bun install --frozen-lockfile`. Yarn, pnpm and npm consumers need no change.
+- **v4.19.1** — e2e capacity counts the farm-wide slots: `@mobile-ci/e2e-simlock`'s
+  lease queue, the `e2e-suite` capacity gate and the `store-screenshots.yml` e2e captures
+  cap a platform's free devices by simlock's `capacity.global` (`maxRunning` minus running
+  and reserved devices, warm ones counting as free). A farm whose platform limits add up
+  to more than its global cap no longer looks free to one platform while it is full, so a
+  slot waits instead of sending a lease the tunnel cuts as `Invalid daemon response`.
+  The relay also asks again for a read the gateway answers with `WORKER_UNREACHABLE`
+  (the worker holding the device reconnecting), so a one-second worker drop no longer
+  fails a test; taps, fills and opens are still sent once.
+- **v4.19.0** — `app-store-release` resubmits a rejected version through a fresh
+  review submission and gains an opt-in `replace-in-review` (`ios-replace-in-review`
+  on `store-release.yml`) that swaps a newer build into a version waiting for or
+  in review. Every cancel first checks that the submission holds only that version.
+  `native-publish.yml` gains `ios-background-modes`, which fails an iOS build whose
+  `UIBackgroundModes` differ from the declared set before anything is uploaded
+  (App Review Guideline 2.5.4).
+- **v4.18.2** — `@mobile-ci/e2e-simlock` checks every agent-device copy a run
+  loads against the farm's RPC protocol before the first lease and fails fast,
+  naming each stale copy and the version to pin; its peer range is now
+  `agent-device >=0.21.40`. `e2e-suite` reports that, and agent-device's own
+  protocol refusal, as a `Setup failure:` that is never retried as
+  infrastructure.
+- **v4.18.1** — an e2e suite waits out a farm whose only worker is drained
+  (simlock's "No worker in the fleet can currently serve this request", as
+  during a farm upgrade) and asks again within its queue deadline, instead of
+  failing before any test ran.
+- **v4.18.0** — a skipped matrix job reads as its plain name (`Build`,
+  `Maestro shard`, `Record E2E pass`) instead of an unrendered
+  `Build (${{ matrix.target.name }})`: GitHub renders a job name's expressions
+  only when the job runs. Every matrix job now has a static name and keys its
+  matrix on the target's `name`, so a running job still reads `Build (e2e)`
+  or `Maestro shard (e2e, 1)`. With `test-framework: e2e` the result job is
+  `iOS E2E result` / `Android E2E result`. A consumer that requires one of
+  these checks by name must update the required check. This repository no
+  longer runs Dependabot; third-party pins are bumped by hand.
+- **v4.17.0** — an e2e suite with at least half its devices free no longer
+  starts short at once. The suite leases every worker's device up front and
+  keeps that pool for the whole run, so a run started with 1 of 2 workers ran
+  serially to the end. `e2e-suite` now keeps polling the farm for up to the new
+  `full-capacity-wait-minutes` (default 5) and starts as soon as every device
+  is free; when that wait ends it runs with the free devices, as before, and
+  says it waited. The wait stops at the `job-timeout-minutes` deadline.
+  `ios-maestro` and `android-maestro` take `e2e-full-capacity-wait-minutes`,
+  and `e2e-capacity-wait-minutes` for the existing busy-farm wait.
+
+- **v4.16.0** — `detect` no longer clones a repository it will not read.
+  `turbo-affected` resolves the force label, the new `affected` input (the
+  caller's own verdict) and `always-affected` first, and with `checkout: true`
+  checks out blobless only when a pull request still needs detection.
+  `ios-maestro` and `android-maestro` take `affected` too, so one detection
+  can serve both platforms. On a large monorepo the detect job dropped from
+  8-13 min to seconds; a non-PR run clones nothing. See
+  [Supplying the verdict](docs/workflows/ios-e2e.md#supplying-the-verdict).
+
+- **v4.15.3** — Infra retries find fork `pull_request_target` PRs even when
+  run associations are empty, and compare the run's PR head SHA with the
+  current open PR head. Superseded target runs remain skipped.
+
+- **v4.15.2** — Infra retries recognize `pull_request_target` PR heads and
+  compare newer runs only within the same event and PR. Runs at the same
+  commit and unrelated dispatch or schedule runs no longer suppress retries.
+
+- **v4.15.1** — `rerun-infra-failures` skips superseded PR and push heads
+  and older workflow runs, preventing stale retries from cancelling newer
+  deployments. Freshness API failures skip with a warning.
+
+- **v4.15.0** — `store-screenshots.yml` accepts `call-scope` to isolate each
+  brand/platform call's artifacts, plans, per-run concurrency and capture sessions.
+  Uploads collect only that call's screenshots; an empty scope keeps existing names.
+  `setup-xcode-pinned` also accepts the selected Xcode when the versioned install is
+  missing, while still requiring the exact requested version and build (#357, #370).
+
+- **v4.14.0** — `rerun-infra-failures` takes `scope: all` to re-run the whole run instead
+  of only its failed jobs. A fleet whose artifact store scopes artifacts to one run
+  attempt needs it: a re-run job there cannot download what attempt 1's jobs uploaded.
+- **v4.13.2** — a simlock lease that the farm cannot serve because its daemon or worker
+  is briefly down ("Remote daemon is unavailable", "no worker connected", a 52x from the
+  tunnel) now waits and asks again within the e2e suite's capacity queue, instead of
+  failing the whole run as an infrastructure error before any test starts.
+- **v4.13.1** — the iOS `e2e` and `test` jobs (`ios-maestro.yml`) and `capture-ios-e2e`
+  (`store-screenshots.yml`) find the app wherever it was stored. They read the
+  runner's own artifact store first and fall back to GitHub's when that has no copy.
+  This is needed when a self-hosted Linux runner keeps artifacts in a local store
+  while the macOS build job uploads to GitHub.
+- **v4.13.0** — `store-screenshots.yml` captures Android with `test-framework: e2e`: a new
+  `capture-android-e2e` job runs the consumer's e2e project against simlock-farm emulators (input
+  `e2e-android-command`), with the same plan, report and PNG checks as iOS and the Maestro lane's
+  artifact names, so `upload` is unchanged.
+- **v4.12.4** — Android emulators render with `-gpu swangle_indirect` instead of
+  `swiftshader_indirect`, which segfaulted qemu on AMD Zen 5 KVM hosts a few seconds after an
+  app started drawing. `store-screenshots.yml` gets an `emulator-options` input passed to
+  `android-emulator`.
+- **v4.12.3** — an e2e suite still running near the job's timeout is no longer killed with no
+  report and left `cancelled`. The e2e jobs interrupt it 5 minutes before
+  `e2e-timeout-minutes`, counted from the job start, so the partial report is uploaded and
+  the run fails with an `Infrastructure failure:` error that `rerun-infra-failures` retries.
+  The wait for a busy farm stops at the same deadline. `e2e-suite` gets
+  `job-timeout-minutes` and `job-started-at`.
+- **v4.12.2** — an e2e run that fails before writing a report now puts the
+  `Infrastructure failure:` message and the run's own `ERROR` line in the step summary, in a
+  fenced block, and no longer only in the annotation.
+- **v4.12.1** — the e2e suite no longer starts on a busy simlock farm with a single worker
+  that then hits the job limit. It waits up to `capacity-wait-minutes` (default 10) for
+  half the devices an idle farm would give it, then fails as an `Infrastructure failure:`
+  that `rerun-infra-failures` retries.
+- **v4.12.0** — new `install-cache` action and `install-cache-paths` / `install-cache-key`
+  inputs on every reusable workflow that runs `install-command`. They cache files a
+  dependency's install script downloads outside the package-manager store (for example
+  `llama.rn`'s native artifacts), restored before the install under an exact key and saved
+  off pull requests on a miss. Off unless both inputs are set.
+- **v4.11.2** — `@mobile-ci/e2e-simlock` sends an exec stdin over simlock's 8 MiB inline cap
+  (`EXEC_STDIN_MAX_LENGTH`, simlock 0.6) as a lease file and pipes it with `stdinFile`, so a
+  large fixture untar no longer fails with `400 stdin: Too big`.
+- **v4.11.1** — corrects two v4.11.0 changes. `build-android-app` now declares the SDK
+  packages a self-hosted image must hold before it skips the cache (new
+  `android-sdk-required-packages`; empty reads build-tools, the compileSdk platform and
+  the NDK from React Native's `libs.versions.toml`), so a bare image no longer makes
+  Gradle download them every job. `eas-channel-cleanup-reusable.yml` checks out the full
+  repository (blobless) unless `project-id` is set, which also shrinks the checkout to
+  `eas.json` and creates the app directory when the repository has none; `install-command`
+  no longer changes the checkout.
 - **v4.11.0** — less to download and run on the fleet. `eas-channel-cleanup-reusable.yml`
   checks out blobless and sparse (`eas.json` and the app config files of `app-dir`) and,
   with the new `project-id` and `project-slug` inputs, runs eas-cli against a generated
@@ -376,6 +500,7 @@ that relied on the old default.
 | [`setup-xcode-pinned`](actions/setup-xcode-pinned/README.md)     | Select a pre-installed Xcode by exact version+build; hard-assert the match. |
 | [`native-fingerprint`](actions/native-fingerprint/README.md)     | Tokenless `@expo/fingerprint` hash of an app's native surface. |
 | [`node-pm-cache`](actions/node-pm-cache/README.md)                | Restore the package-manager store on every event, save it only off pull requests (bounded, non-fatal). |
+| [`install-cache`](actions/install-cache/README.md)                | Restore files a dependency's install script downloads outside the store (e.g. a postinstall's native binaries) before the install, keyed by you; the workflow saves them off pull requests. |
 | [`native-app-cache`](actions/native-app-cache/README.md)         | Restore/save the canonical native `.app`/`.apk` keyed on profile/os/arch/toolchain/fingerprint. |
 | [`setup-ccache-ios`](actions/setup-ccache-ios/README.md)         | Bounded, compressed ccache install + restore/save for `xcodebuild`. |
 | [`xcode-cache`](actions/xcode-cache/README.md)                   | Restore/save DerivedData + resolved Swift Package clones + the Xcode 26 compilation cache (CAS), keyed on toolchain + project fingerprint; `github` or network-free `local` backend. Emits the `xcodebuild` arguments that point Xcode at all three. |
@@ -428,7 +553,7 @@ input/output table and a usage example.
 | [`native-publish.yml`](docs/workflows/native-publish.md)     | `plan` (targets, `eas.json` profile env with `extends`, build number, optional OTA decision against the store build record or, with `ota-baseline: eas-channel`, the EAS channel) → per-target `eas build --local` → `eas submit`, with an Android Play-policy lint gate and 64-bit ABI verification, then an optional store build record on the release. Signing and store keys from GitHub secrets or EAS-stored credentials. |
 | [`store-release.yml`](docs/workflows/store-release.md) | The step after `native-publish.yml`: `app-store-release` (App Store version, build, review submission) and `play-store-release` (Play track promotion with a staged rollout) in one dry-run-by-default job on a Linux control runner, optionally behind a GitHub Environment's required reviewers. |
 | [`native-dev-release.yml`](docs/workflows/native-dev-release.md) | Per-platform `eas build --local` (or an EAS cloud build) of the development profile → publish to a pruned GitHub Release, or to EAS internal distribution with an install link. |
-| [`store-screenshots.yml`](docs/workflows/store-screenshots.md) | `build-ios-app` → an e2e capture matrix on a simlock farm, or `build-android-app` → `android-emulator` (default, `avd`) or `redroid-container` (`android-driver: redroid`) + `capture-screenshots-android` matrix (one job per `capture-manifest` device, looping locales x appearances x scenes) → optional gated `upload` (consumer's fastlane `deliver` lane, with an optional fail-closed App Store slot-resolution check and an optional App Store Connect duplicate-screenshot verify/repair gate). |
+| [`store-screenshots.yml`](docs/workflows/store-screenshots.md) | `build-ios-app` → an e2e capture matrix on a simlock farm, or `build-android-app` → an e2e capture on simlock or `android-emulator` (default, `avd`) or `redroid-container` (`android-driver: redroid`) + `capture-screenshots-android` matrix (one job per `capture-manifest` device, looping locales x appearances x scenes) → optional gated `upload` (consumer's fastlane `deliver` lane, with an optional fail-closed App Store slot-resolution check and an optional App Store Connect duplicate-screenshot verify/repair gate). |
 | [`expo-ota-preview.yml`](docs/workflows/expo-ota-preview.md) | `ota-runtime-version` → `expo export` → `expo-ota-manifest` → `github-release-publish` → `pr-preview-comment` (deep link, QR, runtime version and the matching dev build in one sticky comment). EAS-free, tokenless OTA JS preview loaded by a development build through `expo-development-client`; `ota-backend: eas` publishes it with `eas-update` instead, for private repositories. |
 | [`expo-fingerprint-guard.yml`](docs/workflows/expo-fingerprint-guard.md) | `native-fingerprint` on the pull-request head → `native-fingerprint` on a merge-base `git worktree` → hash comparison + `fingerprint:diff`. Fails a pull request that silently moves the native runtime fingerprint out from under published OTA updates, unless an override label acknowledges it. |
 | [`assert-distinct-fingerprints.yml`](docs/workflows/assert-distinct-fingerprints.md) | Release-pipeline pre-flight: one `expo-native-key` per target, then `assert-distinct-fingerprints` fails when two targets with different `appId` share a native key. Runs before any build starts. |
@@ -472,21 +597,27 @@ Environment with required reviewers or a branch policy.
 
 Every reusable workflow above resolves the JS package manager once per job that
 installs JS dependencies, after checkout and before `actions/setup-node`. The
-result drives pnpm provisioning everywhere, and the
+result drives pnpm and bun provisioning everywhere, and the
 [`node-pm-cache`](actions/node-pm-cache/README.md) dependency cache in every
 such job. That cache is restored on every event but saved only off pull
 requests, so the default-branch warm-up (`seed-native-cache`) and release runs
 are what seed the macOS store that pull-request iOS builds restore. It is saved as a
 bounded non-fatal step, so a stalled upload can never cancel a finished job. Resolution order:
 
-1. the `package-manager` input, when set to `yarn`, `pnpm` or `npm`;
+1. the `package-manager` input, when set to `yarn`, `pnpm`, `npm` or `bun`;
 2. `package.json` at the repository root —
    `devEngines.packageManager.name` first, then `packageManager`, matching
    pnpm's own precedence. Reading it needs `jq` on the runner; without `jq`
    the step emits a `::warning::` and falls through to step 3;
-3. exactly one root lockfile — `yarn.lock`, `pnpm-lock.yaml`, or
+3. exactly one root lockfile — `yarn.lock`, `pnpm-lock.yaml`,
    `package-lock.json` / `npm-shrinkwrap.json` (both mean npm, so having both
-   is not ambiguous).
+   is not ambiguous), or `bun.lock` / `bun.lockb` (both mean bun).
+
+Files a dependency's install script downloads outside the store (a postinstall
+fetching native binaries into its own package directory) are not in that cache.
+Every workflow that runs `install-command` takes `install-cache-paths` and
+`install-cache-key` to restore them before the install and save them off pull
+requests; see [`install-cache`](actions/install-cache/README.md).
 
 Those same lockfile names are what the ccache / Pods / Gradle cache keys hash,
 so a dependency change re-keys the native caches whichever manager you use.
@@ -525,6 +656,15 @@ and the `enable-corepack` step is skipped so pnpm is never provisioned twice.
 and **must** have `jq` on the runner — the resolve step verifies both up front
 and fails with an actionable message rather than letting
 `pnpm/action-setup` abort later with `No pnpm version is specified`.
+
+When the resolved manager is `bun`, bun is installed by `oven-sh/setup-bun`
+at the version the repository-root `package.json` declares
+(`devEngines.packageManager: { name: bun, version: … }`, else
+`packageManager: "bun@…"`; the latest bun when neither is set), and the
+`enable-corepack` step is skipped. Node is still set up next to it, because
+React Native and Expo tooling run on Node. Set `install-command` to
+`bun install --frozen-lockfile`; `node-pm-cache` caches `bun pm cache`, keyed
+on `bun.lock` (or the binary `bun.lockb`).
 
 `seed-native-cache.yml` is meant to be called from a workflow that is itself
 `workflow_dispatch`-triggered (plus optionally `push`/`schedule`) in the
@@ -566,8 +706,7 @@ upload); development-build distribution (`native-dev-release.yml`:
 or EAS internal distribution); OTA updates (`expo-ota-preview.yml`, the
 `eas-update` action, `eas-channel-cleanup-reusable.yml`); store screenshots;
 and the native Swift / Xcode lane. `EXPO_TOKEN` and store credentials are
-scoped to exactly the jobs that publish — every test pipeline in this catalog
-runs with no secrets at all. Store builds run on your own runner; EAS manages
+scoped to publishing jobs. Farm tests use a separate `simlock-token`. Store builds run on your own runner; EAS manages
 signing-credential custody (and, with `credentials-source: eas`, the store
 keys), not build compute, unless you opt into `build-location: cloud` for a
 development build.
@@ -576,7 +715,7 @@ development build.
 
 Every action and reusable workflow here assumes a self-hosted fleet: macOS
 with Xcode installed for iOS native builds, x86_64 Linux for repacks, Android
-builds and e2e suites, and a simlock farm for devices. An Android store capture
+builds and e2e suites, and a simlock farm for devices. A direct Android store capture
 adds x86_64 Linux with `/dev/kvm` or `linux-aarch64` with `binder_linux` and
 privileged Docker.
 See [docs/self-hosted-runners.md](docs/self-hosted-runners.md) for host
@@ -598,7 +737,7 @@ job reads.
 
 **Versioning note:** examples in this README, the per-action/per-workflow docs
 and [docs/examples/](docs/examples/README.md) pin the exact release they were
-checked against (`@v5.0.0 # v5.0.0`). A major tag such as `@v4` floats to the
+checked against (`@v5.0.0 # v5.0.0`). A major tag such as `@v5` floats to the
 latest release of that major and `@main` can change without a deprecation
 window — pin to an exact `vX.Y.Z` tag or a full commit SHA when you need
 reproducibility.

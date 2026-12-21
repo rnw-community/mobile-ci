@@ -4,7 +4,8 @@
 tester-army suite runs from a Linux runner against simulators leased from a
 simlock farm.
 
-**detect** (turbo-affected gate, e2e call validation, and build-strategy
+**detect** (turbo-affected gate, which checks the repository out only when
+the verdict needs it, e2e call validation, and build-strategy
 resolution, hosted `ubuntu-latest`) → **plan** (one leg per `targets` entry, on
 the Linux repack pool — compute the native key with
 [`expo-native-key`](../../actions/expo-native-key), look up the base binary
@@ -44,7 +45,7 @@ needing one is reported as a failure too — a skipped build is not a build.
 | `control-runner-labels` | no | `'["ubuntu-latest"]'` | JSON array of runner labels for the lightweight control jobs (detect/status/collect/validate-manifest/cancel-queued-runs), which need no self-hosted hardware. Set it when the org has no hosted runners, e.g. an ephemeral RunsOn label set; it is passed on to `expo-base-plan.yml` by the workflows that call it. |
 | `runs-on-cache-bypass` | no | `false` | Opt-in. When a job lands on a RunsOn runner started with `extras=s3-cache`, whose cache proxy takes over the Actions results URL and breaks `actions/upload-artifact`/`download-artifact`, run a SHA-pinned `runs-on/action` first (via the [`runs-on-cache-bypass`](../../actions/runs-on-cache-bypass/README.md) action). A logged no-op on every other runner. |
 | `build-runner-labels` | no | `'["self-hosted","macOS","ARM64"]'` | JSON array of self-hosted runner labels for the native build job. |
-| `ios-simulator-archs`         | no       | `arm64`                                    | Simulator slice the build produces: `arm64` or `x86_64`, anything else fails closed. `x86_64` is for apps whose native SDKs ship no arm64-simulator slice (ML Kit, for one): it builds with `ARCHS=x86_64 EXCLUDED_ARCHS=arm64`, gets its own native key, and the test job accepts an x86_64 macOS host or an arm64 one where `arch -x86_64 /usr/bin/true` succeeds (Rosetta 2 installed). Must match `seed-native-cache.yml`'s value, or the warm-up publishes under a key no pull request looks up. See [x86_64 simulator builds](#x86_64-simulator-builds). |
+| `ios-simulator-archs`         | no       | `arm64`                                    | The farm requires `arm64`. Use the same value for `seed-native-cache.yml`. See [x86_64 simulator builds](#x86_64-simulator-builds). |
 | `targets`                     | **yes**  | —                                          | JSON array of build targets: `{name, appDir, workspace, scheme, appId, prebuildCommand}`. `prebuildCommand` may be an empty string. Optional per target: `tolerateTestFailures`, `buildStrategy` — see [Several packages](#several-packages-per-target-fields-and-call-scope). |
 | `artifact-retention-days` | no | `7` | Retention in days of the e2e report artifact. |
 | `xcode-version`               | no       | `26.4.1`                                   | Xcode version string, e.g. `26.4.1`. |
@@ -54,6 +55,7 @@ needing one is reported as a failure too — a skipped build is not a build.
 | `exempt-paths`                | no       | `''`                                       | Newline- or comma-separated pathspec globs relative to the repository root, e.g. `docs/**`, `**/*.md`, `apps/website/**`. A pull request whose every changed file (`base...HEAD`) matches one skips the run without turbo detection. One non-exempt file, an empty diff, or a diff that cannot be computed (logged as a `::warning::`) runs normal detection instead. See the [`turbo-affected` README](../../actions/turbo-affected/README.md). |
 | `trigger-paths`               | no       | `''`                                       | Newline- or comma-separated pathspec globs relative to the repository root, e.g. `.github/workflows/e2e.yml`, `e2e/**`. A pull request that changes a matching file (`base...HEAD`, renames counted at both paths) runs without turbo detection, which never attributes a file outside a workspace package to one. `**` runs every pull request, which is what an empty `target-packages` did before v3.3.0. Wins over `exempt-paths`; a diff that cannot be computed runs, with a `::warning::`. See the [`turbo-affected` README](../../actions/turbo-affected/README.md). |
 | `force-label` | no | `''` | Pull request label that runs the pipeline whatever turbo reports: with it on the pull request, `detect` reports affected without turbo (even for an `exempt-paths`-only diff) and the status summary reads `passed (forced by the <label> label)`. Add `labeled` to the caller's `pull_request` `types` so adding the label starts a run (see [Forcing a run](#forcing-a-run)). Empty never forces. |
+| `affected` | no | `''` | The caller's own verdict, `'true'` or `'false'`, for a caller that already knows whether the app is affected: `detect` then checks out nothing and runs no turbo (see [Supplying the verdict](#supplying-the-verdict)). `force-label` still forces a run. Any other value fails `detect`. Empty detects. |
 | `expo-fingerprint-version`    | no       | `0.20.6`                                   | Pinned `@expo/fingerprint` npm version. |
 | `e2e-dir`                       | **yes** | `''`                                      | Directory of the e2e project (its `package.json`, lockfile and e2e config), relative to the repository root. |
 | `e2e-runner-labels`             | no       | `''` (falls back to `repack-runner-labels`)        | JSON array of Linux runner labels for the e2e job. Any Linux runner with Node that reaches `simlock-url`; it hosts one test worker per leased device. |
@@ -62,12 +64,16 @@ needing one is reported as a failure too — a skipped build is not a build.
 | `e2e-command`                   | no       | `npx e2e run --target ios`                         | Runs the suite, in `e2e-dir`. Gets the [environment contract](#e2e-suite-on-simlock); must write its report under `e2e-dir/.e2e`. |
 | `e2e-workers`                   | no       | `1`                                                | Devices leased and tests run at once per target (`E2E_WORKERS`). Lowered to the farm's free capacity when the farm reports it. |
 | `e2e-retries`                   | no       | `1`                                                | Retries per failed test inside the run (`E2E_RETRIES`). |
-| `e2e-timeout-minutes`           | no       | `60`                                               | Timeout of the e2e job. |
+| `e2e-timeout-minutes`           | no       | `60`                                               | Timeout of the e2e job. The suite is interrupted 5 minutes before it, so its partial report is kept and the run fails as infrastructure (retried by `rerun-infra-failures`) instead of being cancelled. |
+| `e2e-capacity-wait-minutes`     | no       | `10`                                               | How long the suite waits for a busy farm to free half the devices an idle farm would give it, before failing as infrastructure. |
+| `e2e-full-capacity-wait-minutes` | no       | `5`                                                | How long the suite, with at least half its devices free, keeps waiting for all of them before it starts with fewer workers. The workers are fixed for the whole run, so one started short stays short; `0` starts at once. Both waits stop at the `e2e-timeout-minutes` deadline. |
 | `simlock-url`                   | **yes** | `''`                                      | Base URL of the simlock gateway or worker (`SIMLOCK_URL`), reachable from `e2e-runner-labels`. |
 | `node-version`                | no       | `22.x`                                     | Node version for `actions/setup-node`. |
 | `install-command`             | no       | `yarn install --immutable`                 | JS dependency install command. |
+| `install-cache-paths` | no | `''` | Newline-separated paths or globs, relative to the repository root, that `install-command`'s dependency scripts download outside the package manager's store (e.g. a postinstall fetching native binaries into its own package directory). Restored before the install, saved after it off pull requests on a miss; a failed restore or save never fails the job. Empty turns it off. See [`install-cache`](../../actions/install-cache/README.md). |
+| `install-cache-key` | no | `''` | Key for `install-cache-paths`, prefixed `install-cache-v1-<runner os>-`; set both or neither. Change it whenever the downloaded files change, e.g. with the dependency's version. |
 | `enable-corepack`             | no       | `true`                                     | Run `corepack enable` before install. Skipped when the resolved package manager is `pnpm` (provisioned by `pnpm/action-setup`). |
-| `package-manager`             | no       | `''` (auto-detect)                         | Override the JS package manager (`yarn`, `pnpm`, `npm`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm provisioning and, in the jobs that configure one, the package-manager dependency cache (`node-pm-cache`: restored on every event, saved only off pull requests) — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`. See [Package manager](../../README.md#package-manager). |
+| `package-manager`             | no       | `''` (auto-detect)                         | Override the JS package manager (`yarn`, `pnpm`, `npm`, `bun`). Empty auto-detects at the repo root: `devEngines.packageManager` / `packageManager` in `package.json` (needs `jq` on the runner), else exactly one root lockfile (`yarn.lock` / `pnpm-lock.yaml` / `package-lock.json` or `npm-shrinkwrap.json` / `bun.lock` or `bun.lockb`); no match, an ambiguous match or an unsupported value fails the job. Drives pnpm and bun provisioning and, in the jobs that configure one, the package-manager dependency cache (`node-pm-cache`: restored on every event, saved only off pull requests) — set `install-command` to match (e.g. `pnpm install --frozen-lockfile`). Resolving to `pnpm` also requires a pnpm version in `package.json`; resolving to `bun` sets up the bun version `package.json` declares. See [Package manager](../../README.md#package-manager). |
 | `build-command`               | no       | `''`                                       | Optional workspace JS build command run at repo root before the native build. |
 | `rct-use-prebuilt-rncore`     | no       | `false`                                    | Exports `RCT_USE_PREBUILT_RNCORE=1` for the `expo prebuild` step, `pod install`, and the build step when `true`; exports nothing at all otherwise (an empty export reads as *enabled* on the Ruby side). |
 | `rct-use-rn-dep`              | no       | `false`                                    | Exports `RCT_USE_RN_DEP=1` for the `expo prebuild` step, `pod install`, and the build step when `true`; exports nothing at all otherwise (an empty export reads as *enabled* on the Ruby side). |
@@ -172,14 +178,14 @@ workflow's own tag into `e2e-dir/node_modules`, then runs `e2e-command` in
 | `E2E_APP_PATH` | absolute path of the repacked or built `.app` |
 | `E2E_APP_ID` | the target's `appId` |
 | `E2E_TARGET` | the target's `name` |
-| `E2E_WORKERS` | `e2e-workers`, lowered to the farm's free iOS devices split across this call's targets, when the farm reports them (best effort: other runs may lease in between) |
+| `E2E_WORKERS` | `e2e-workers`, lowered to the farm's free iOS devices split across this call's targets, when the farm reports them and still has fewer free after `e2e-full-capacity-wait-minutes` (best effort: other runs may lease in between) |
 | `E2E_RETRIES` | `e2e-retries` |
 | `E2E_SESSION` | unique per platform, run, attempt and target; give it to agent-device as the session name |
 | `SIMLOCK_URL`, `SIMLOCK_TOKEN` | `simlock-url` and the `simlock-token` secret |
 
 `e2e-secrets-env` entries are exported to the suite too (masked), for test
 credentials. A target with `tolerateTestFailures` turns failing tests into a
-warning, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. The farm runs arm64 simulators, so e2e needs `ios-simulator-archs: arm64`; `detect` rejects anything else.
+warning, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. A `simlockDevices:` error from `@mobile-ci/e2e-simlock` (a malformed option, or an agent-device older than the farm accepts) or agent-device's own `RPC protocol is incompatible` in a run that wrote no report fails it with a `Setup failure:` annotation instead, which is never retried. The farm runs arm64 simulators, so e2e needs `ios-simulator-archs: arm64`; `detect` rejects anything else.
 
 Your e2e config leases its devices with the package:
 
@@ -410,21 +416,10 @@ default-branch pushes still lets a third pending run replace the second. The exa
 
 ## x86_64 simulator builds
 
-Some native SDKs (ML Kit, for one) ship no arm64-simulator slice, so the app
-only builds for an x86_64 Simulator. Set `ios-simulator-archs: x86_64` on
-this workflow **and** on `seed-native-cache.yml` (and `store-screenshots.yml`
-if you capture screenshots):
-
-- The build passes `archs: x86_64` and `excluded-archs: arm64` to
-  `build-ios-app`.
-- The native key gets an extra `ios-simulator-archs=x86_64` component, so the
-  x86_64 base is published and looked up under its own key. The default
-  `arm64` adds nothing to the key, so switching an app *back* to arm64 lands
-  on exactly the bases it published before.
-- The test job's host check accepts an x86_64 macOS runner, or an arm64 one
-  with Rosetta 2 installed (`softwareupdate --install-rosetta
-  --agree-to-license`); it fails closed otherwise, before a simulator boots.
-  The x86_64 app then runs on the arm64 host's simulator under Rosetta.
+The farm runs arm64 simulators. The detect job rejects an x86_64-only
+app before planning. A warm-up built with `ios-simulator-archs: x86_64`
+has a separate native key and cannot supply the arm64 base. Use `arm64`
+on this workflow and the warm-up.
 
 ## Permissions
 
@@ -577,3 +572,43 @@ jobs:
 
 The label is read from the triggering event's payload, so it applies to every
 later push to the pull request until it is removed.
+
+## Supplying the verdict
+
+`detect` answers "is this app affected?" at the cheapest point that can: the
+force label, then the caller's `affected` input, then the event (a non-PR
+event, or `e2e-result-cache: true`, always runs). None of those reads the
+repository, so `detect` checks nothing out for them. Only a pull request with
+no verdict yet is checked out, blobless, for `trigger-paths`, `exempt-paths`
+and turbo.
+
+A caller that already decided passes the answer, and one detection can serve
+both platforms:
+
+```yaml
+jobs:
+    affected:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        outputs:
+            affected: ${{ steps.affected.outputs.affected }}
+        steps:
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.0.0 # v5.0.0
+              id: affected
+              with:
+                  checkout: true
+                  targets: '[{"name":"app","appDir":"apps/mobile"}]'
+                  base-sha: ${{ github.event.pull_request.base.sha }}
+                  always-affected: ${{ github.event_name != 'pull_request' }}
+    e2e:
+        needs: affected
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.0 # v5.0.0
+        with:
+            affected: ${{ needs.affected.outputs.affected }}
+```
+
+Pass the same output to `android-e2e.yml`. A caller whose own job already gates
+this call (`if: needs.changes.outputs.mobile == 'true'`) passes
+`affected: 'true'`. `'false'` reports the run as unaffected, exactly as turbo
+would have.

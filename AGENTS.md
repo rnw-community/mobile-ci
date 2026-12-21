@@ -83,8 +83,8 @@ the section that matches your task; skip the other.
   step/job, never silently report success or "unaffected"/"skip". See
   `turbo-affected` and `expo-repack` for the pattern.
 - Every third-party `uses:` (anything not `rnw-community/mobile-ci/...`) is
-  pinned to a full commit SHA with a trailing `# vX.Y.Z` comment. Dependabot
-  opens the bump PRs; never hand-edit a SHA without updating its comment.
+  pinned to a full commit SHA with a trailing `# vX.Y.Z` comment. Bump pins
+  by hand; never change a SHA without updating its comment.
 - Self-references (this repo's own actions/workflows calling each other) use
   the full `rnw-community/mobile-ci/actions/<name>@<ref>` /
   `rnw-community/mobile-ci/.github/workflows/<name>.yml@<ref>` form, never a
@@ -250,7 +250,7 @@ even a skipped job. Put this `permissions:` block on the job with `uses:`:
 | `ios-e2e.yml` | iOS e2e: a tester-army suite from Linux against simulators leased from simlock (`tolerate-test-failures` for a time-boxed quarantine) | `contents: read`, `packages: write`, `actions: read` |
 | `android-e2e.yml` | Android e2e: the same, against Android devices leased from simlock | `contents: read`, `packages: write`, `actions: read` |
 | `seed-native-cache.yml` | The warm-up: publishes the base binary pull requests repack. Default-branch push with a `paths:` filter | `contents: read`, `packages: write`, `actions: read` |
-| `store-screenshots.yml` | Store screenshot capture matrix (iOS through the e2e project on simlock, Android over adb) + gated fastlane upload | `contents: read`, `packages: write`, `actions: read` |
+| `store-screenshots.yml` | Store screenshot capture matrix (iOS through the e2e project on simlock, Android on simlock or over adb) + gated fastlane upload | `contents: read`, `packages: write`, `actions: read` |
 | `native-dev-release.yml` | Dev build to a GitHub Release (`distribution: github-release`) or EAS internal distribution (`eas`); `build-location: local` or `cloud` | `contents: write` (+ `pull-requests: write` with `pr-comment: true`) |
 | `native-publish.yml` | Signed store publish (`eas build --local` + `eas submit`); `credentials-source: secrets\|eas`, `record-scope` per brand call, `mode: auto` with `ota-baseline: github-release\|eas-channel` | `contents: read` (+ `contents: write` for the store build record, + `actions: read` for `build-number: auto` in a private repo) |
 | `store-release.yml` | Submits an uploaded iOS build for App Review and promotes an Android build between Play tracks; dry run by default, `github-environment` gate | `contents: read` |
@@ -307,7 +307,7 @@ secret to a third-party workflow).
   digest enters the native key, so pass the warm-up the same secret) and
   `e2e-secrets-env` (e2e, screenshots).
 - `simlock-token` (`SIMLOCK_TOKEN`), required by `ios-e2e.yml` and
-  `android-e2e.yml`, and by `store-screenshots.yml` with iOS entries.
+  `android-e2e.yml`, and by `store-screenshots.yml` with iOS entries or `android-driver: simlock`.
 - `native-publish.yml`: `EXPO_TOKEN`; `ASC_API_KEY` + `ASC_KEY_ID` +
   `ASC_ISSUER_ID` (iOS) and `GOOGLE_SERVICE_ACCOUNT_JSON` (Android), optional
   with `credentials-source: eas`; optional `EAS_EXTRA_ENV`.
