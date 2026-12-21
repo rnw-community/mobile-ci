@@ -68,6 +68,23 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     pass_case
 fi
 
+case_start 'an artifact upload the artifact service refused with a 5xx is infra, even after the tests passed (#390)'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to CreateArtifact: Failed to make request after 5 attempts: Failed request: (503) Service Unavailable: artifact service: Service Unavailable"
+classify
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
+    && assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then
+    pass_case
+fi
+
+case_start 'an artifact upload refused with a 4xx is a failure of the run itself, never retried'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to CreateArtifact: Received non-retryable error: Failed request: (409) Conflict: an artifact with this name already exists on the workflow run"
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then
+    pass_case
+fi
+
 case_start 'a test failure anywhere in the run means nothing is re-run'
 scenario "$FAILED" "1|Maestro shard 0 (e2e)|failure|$LOST
 2|Maestro shard 1 (e2e)|failure|Assertion is false: \"Home\" is visible"

@@ -242,6 +242,45 @@ else
     pass_case
 fi
 
+case_start 'a failed repack SDK download is cleared and set up once more with the same packages (#380)'
+problem="$(PLAN_WORKFLOW="$PLAN_WORKFLOW" python3 - <<'PYTHON'
+import os
+import yaml
+
+steps = yaml.safe_load(open(os.environ['PLAN_WORKFLOW'], encoding='utf-8'))['jobs']['plan']['steps']
+names = [step.get('name') for step in steps]
+by_name = dict(zip(names, steps))
+first = by_name['Set up Android SDK for the repack']
+clear = by_name.get('Clear the failed Android SDK download')
+retry = by_name.get('Set up Android SDK for the repack, second attempt')
+if not first.get('continue-on-error') or first.get('id') != 'sdk-setup':
+    print('the first SDK setup fails the job instead of letting a second attempt run')
+elif clear is None or retry is None:
+    print('there is no clear-and-retry after a failed SDK setup')
+elif not names.index('Set up Android SDK for the repack') < names.index('Clear the failed Android SDK download') < names.index('Set up Android SDK for the repack, second attempt'):
+    print('the clear and the second attempt do not follow the first setup in order')
+elif any(step.get('if') != "steps.sdk-setup.outcome == 'failure'" for step in (clear, retry)):
+    print('the clear or the second attempt does not run exactly when the first setup failed')
+elif retry.get('continue-on-error') or retry.get('uses') != first.get('uses') or retry.get('with') != first.get('with') or retry.get('env') != first.get('env'):
+    print('the second attempt is not the same setup, or it does not fail closed')
+PYTHON
+)"
+if [ -n "$problem" ]; then
+    fail_case "$problem"
+else
+    pass_case
+fi
+
+case_start 'clearing a failed SDK download removes the partial packages and keeps the rest of the SDK'
+workspace="$(new_workflow_workspace "$PLAN_WORKFLOW" plan 'Clear the failed Android SDK download' 2>/dev/null || true)"
+sdk="$workspace/sdk"
+mkdir -p "$sdk/build-tools/35.0.0" "$sdk/build-tools/34.0.0" "$sdk/platform-tools" "$sdk/.temp" "$sdk/cmdline-tools/16.0/bin" "$sdk/licenses"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=35.0.0
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log" 2>/dev/null))" \
+    && assert_equals 'build-tools/34.0.0 cmdline-tools/16.0 licenses' "$(cd "$sdk" && find . -mindepth 1 -maxdepth 2 -type d ! -name build-tools ! -name cmdline-tools ! -name bin | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//')" 'what is left of the SDK'; then
+    pass_case
+fi
+
 case_start 'every job that publishes a base serializes on its native key, and only when it publishes (#162)'
 problem="$(REPO_ROOT="$REPO_ROOT" python3 - <<'PYTHON'
 import os
