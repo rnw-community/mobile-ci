@@ -107,7 +107,6 @@ case_start 'record-scope: empty keeps the app-dir record name and the artifact n
 run_targets
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     && assert_equals store-record-apps-mobile.json "$(step_output "$workspace" record-asset)" 'record asset' \
-    && assert_equals 'store-submitted---' "$(step_output "$workspace" marker-prefix)" 'reserved unscoped marker prefix' \
     && assert_equals ',' "$(jq -r 'map(.artifactSuffix) | join(",")' <<< "$(step_output "$workspace" requested)")" 'artifact suffixes'; then
     pass_case
 fi
@@ -116,21 +115,17 @@ case_start 'record-scope: names the record and scopes every per-call artifact'
 run_targets RECORD_SCOPE=brand-a
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     && assert_equals store-record-brand-a.json "$(step_output "$workspace" record-asset)" 'record asset' \
-    && assert_equals 'store-submitted-brand-a--' "$(step_output "$workspace" marker-prefix)" 'marker prefix' \
     && assert_equals '-brand-a--ios,-brand-a--android' "$(jq -r 'map(.artifactSuffix) | join(",")' <<< "$(step_output "$workspace" requested)")" 'artifact suffixes'; then
     pass_case
 fi
 
-case_start 'record-scope: the unscoped marker prefix matches no scoped marker, and no scope matches another'
-if python3 -c '
-import fnmatch, sys
-names = ["store-submitted-brand-a--ios", "store-submitted-brand-a-x--ios", "store-submitted---ios"]
-cases = {"store-submitted---*": ["store-submitted---ios"], "store-submitted-brand-a--*": ["store-submitted-brand-a--ios"]}
-sys.exit(any(fnmatch.filter(names, p) != want for p, want in cases.items()))'; then
-    pass_case
-else
-    fail_case 'a marker prefix matched another call'\''s marker'
-fi
+for count in 16 17; do
+    case_start "targets: $count targets on one platform against the 16 submitted-target job outputs"
+    run_targets TARGETS="$(jq -nc --argjson n "$count" '[range($n) | {name: "brand-\(.)", platform: "ios"}]')"
+    if assert_equals "$((count > 16))" "$STEP_STATUS" "status ($(cat "$workspace/log"))"; then
+        pass_case
+    fi
+done
 
 for scope in 'brand--a' '-brand' 'brand-' 'a/b' 'a b' "$(printf 'brand-a\nbrand-b')"; do
     case_start "record-scope: '$scope' fails closed, it could collide with another call's artifacts"
@@ -180,10 +175,10 @@ for lane in 'ios-publish iOS ios' 'android-publish Android android'; do
     case_start "$job: without a store build record the marker still reports the submission"
     workspace="$(new_workflow_workspace "$WORKFLOW_YML" "$job" 'Record the submitted target')"
     run_step "$workspace" TARGET_NAME="$platform" TARGET_PLATFORM="$platform" BUILD_PROFILE=production \
-        SUBMIT_PROFILE=production FINGERPRINTS='' RECORD=false SUBMISSION_URL="$SUBMISSION_URL"
-    marker="$workspace/runner-temp/store-submitted/$platform.json"
+        SUBMIT_PROFILE=production FINGERPRINTS='' RECORD=false SUBMISSION_URL="$SUBMISSION_URL" SLOT=3
+    marker="$(step_output "$workspace" submitted-3)"
     if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
-        && assert_equals "$SUBMISSION_URL $SUBMISSION_ID" "$(jq -r '"\(.submissionUrl) \(.submissionId)"' "$marker" 2>/dev/null || true)" 'marker submission'; then
+        && assert_equals "$SUBMISSION_URL $SUBMISSION_ID" "$(jq -r '"\(.submissionUrl) \(.submissionId)"' <<< "$marker" 2>/dev/null || true)" 'marker submission'; then
         pass_case
     fi
 
@@ -198,10 +193,9 @@ done
 
 case_start 'status: the markers become the submissions output'
 workspace="$(new_workflow_workspace "$WORKFLOW_YML" status 'Collect the submissions')"
-mkdir -p "$workspace/markers"
-echo "{\"name\":\"brand-a-ios\",\"platform\":\"ios\",\"fingerprint\":\"\",\"submissionUrl\":\"$SUBMISSION_URL\",\"submissionId\":\"$SUBMISSION_ID\"}" > "$workspace/markers/brand-a-ios.json"
-echo '{"name":"brand-a-android","platform":"android","fingerprint":"","submissionUrl":"","submissionId":""}' > "$workspace/markers/brand-a-android.json"
-run_step "$workspace" MARKER_DIR="$workspace/markers"
+ios="$(jq -nc --arg url "$SUBMISSION_URL" --arg id "$SUBMISSION_ID" '{"submitted-0": ({name: "brand-a-ios", platform: "ios", submissionUrl: $url, submissionId: $id} | tojson), "submitted-1": ""}')"
+android="$(jq -nc '{"submitted-0": ({name: "brand-a-android", platform: "android", submissionUrl: "", submissionId: ""} | tojson)}')"
+run_step "$workspace" IOS_SUBMITTED="$ios" ANDROID_SUBMITTED="$android"
 submissions="$(step_output "$workspace" submissions)"
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     && assert_equals "ios $SUBMISSION_ID" "$(jq -r '.["brand-a-ios"] | "\(.platform) \(.submissionId)"' <<< "$submissions")" 'ios entry' \
@@ -211,7 +205,7 @@ fi
 
 case_start 'status: no marker is an empty submissions object'
 workspace="$(new_workflow_workspace "$WORKFLOW_YML" status 'Collect the submissions')"
-run_step "$workspace" MARKER_DIR="$workspace/missing"
+run_step "$workspace" IOS_SUBMITTED='{}' ANDROID_SUBMITTED='{}'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     && assert_equals '{}' "$(step_output "$workspace" submissions)" 'submissions'; then
     pass_case
@@ -240,8 +234,6 @@ if 'jobs.status.outputs.submissions' not in str(call.get('outputs', {}).get('sub
     problems.append('workflow output submissions must read jobs.status.outputs.submissions')
 if 'submissions' not in jobs['status'].get('outputs', {}):
     problems.append('status job must output submissions')
-if 'marker-prefix' not in jobs['plan'].get('outputs', {}):
-    problems.append('plan job must output marker-prefix')
 
 
 def step(job, name):
@@ -264,15 +256,18 @@ for job, key_step, flag, secret in (
     record = step(job, 'Record the submitted target')
     if 'if' in record:
         problems.append(f'{job}: the submitted-target marker must be written on every submit, not only with a record')
-    upload = step(job, 'Upload the submitted-target marker')
-    if 'if' in upload:
-        problems.append(f'{job}: the marker upload must run on every submit')
-    if str(upload.get('with', {}).get('name', '')) != '${{ needs.plan.outputs.marker-prefix }}${{ matrix.name }}':
-        problems.append(f'{job}: the marker artifact must be named <marker-prefix><target name>')
-for job in ('record', 'status'):
-    download = step(job, 'Download the submitted-target markers')
-    if str(download.get('with', {}).get('pattern', '')) != '${{ needs.plan.outputs.marker-prefix }}*':
-        problems.append(f'{job}: the marker download pattern must be <marker-prefix>*')
+    if record.get('id') != 'submitted' or 'strategy.job-index' not in str(record.get('env', {}).get('SLOT', '')):
+        problems.append(f'{job}: the marker must be written to the slot of its own matrix leg')
+    outputs = {f'submitted-{slot}': f'${{{{ steps.submitted.outputs.submitted-{slot} }}}}' for slot in range(16)}
+    if jobs[job].get('outputs') != outputs:
+        problems.append(f'{job}: must output submitted-0 to submitted-15')
+for job, name in (('record', 'Write the store build record to the release'), ('status', 'Collect the submissions')):
+    env = step(job, name).get('env', {})
+    for key, source in (('IOS_SUBMITTED', 'ios-publish'), ('ANDROID_SUBMITTED', 'android-publish')):
+        if env.get(key) != f'${{{{ toJSON(needs.{source}.outputs) }}}}':
+            problems.append(f'{job}: {key} must read the {source} job outputs')
+    if any('download-artifact' in str(candidate.get('uses', '')) for candidate in jobs[job]['steps']):
+        problems.append(f'{job}: markers must not travel as artifacts, a runner with a local artifact store hides them')
 if problems:
     sys.exit('\n'.join(problems))
 PYTHON

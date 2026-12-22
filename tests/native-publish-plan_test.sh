@@ -658,7 +658,6 @@ fi
 record_workspace() {
     local workspace
     workspace="$(new_workflow_workspace "$WORKFLOW_YML" record 'Write the store build record to the release')"
-    mkdir -p "$workspace/markers"
     # shellcheck disable=SC2016
     stub "$workspace" gh '
 dir="$(dirname "$0")/.."
@@ -676,19 +675,24 @@ esac'
     printf '%s\n' "$workspace"
 }
 
+submitted() {
+    jq -nc --arg marker "$1" '{"submitted-0": $marker, "submitted-1": ""}'
+}
+
 run_record() {
     local workspace="$1"
     shift
     run_step "$workspace" GH_TOKEN=t REPOSITORY=owner/app RELEASE_TAG=v1.4.0 RECORD_ASSET=store-record-root.json \
-        MARKER_DIR="$workspace/markers" COMMIT=abc123 RUN_ID=4242 RUN_ATTEMPT=1 BUILD_NUMBER=29854170 \
+        IOS_SUBMITTED='{}' ANDROID_SUBMITTED='{}' IOS_RESULT=skipped ANDROID_RESULT=skipped \
+        IOS_TARGETS='[{"name":"ios"}]' ANDROID_TARGETS='[{"name":"android"}]' COMMIT=abc123 RUN_ID=4242 RUN_ATTEMPT=1 BUILD_NUMBER=29854170 \
         MARKETING_VERSION=1.4.0 "$@"
 }
 
 case_start "record: markers become a schema-1 record uploaded to a release created for the tag"
 ws="$(record_workspace)"
-echo '{"name":"ios","platform":"ios","buildProfile":"production","submitProfile":"production","fingerprint":"i1"}' > "$ws/markers/ios.json"
-echo '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a1"}' > "$ws/markers/android.json"
-run_record "$ws"
+run_record "$ws" \
+    IOS_SUBMITTED="$(submitted '{"name":"ios","platform":"ios","buildProfile":"production","submitProfile":"production","fingerprint":"i1"}')" IOS_RESULT=success \
+    ANDROID_SUBMITTED="$(submitted '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a1"}')" ANDROID_RESULT=success
 if assert_equals 0 "$STEP_STATUS" 'status' \
     && assert_equals '1 v1.4.0 abc123 29854170 1.4.0' "$(jq -r '"\(.schema) \(.tag) \(.commit) \(.buildNumber) \(.marketingVersion)"' "$ws/uploaded.json")" 'header' \
     && assert_equals 'android=a1,ios=i1' "$(jq -r '.targets | to_entries | map("\(.key)=\(.value.fingerprint)") | join(",")' "$ws/uploaded.json")" 'targets' \
@@ -699,9 +703,9 @@ fi
 
 case_start "record: a re-run merges the targets an earlier attempt recorded for the same commit"
 ws="$(record_workspace)"
-echo '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a1"}' > "$ws/markers/android.json"
 record_json 2026-01-01T00:00:00Z '{"ios":{"platform":"ios","fingerprint":"i1"}}' | jq -c '. + {commit: "abc123"}' > "$ws/previous.json"
-run_record "$ws" RELEASE_EXISTS=1
+run_record "$ws" RELEASE_EXISTS=1 \
+    ANDROID_SUBMITTED="$(submitted '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a1"}')" ANDROID_RESULT=success
 if assert_equals 0 "$STEP_STATUS" 'status' \
     && assert_equals 'android,ios' "$(jq -r '.targets | keys | join(",")' "$ws/uploaded.json")" 'merged targets' \
     && assert_not_contains "$(cat "$ws/gh-calls")" 'release create' 'existing release reused'; then
@@ -710,9 +714,9 @@ fi
 
 case_start "record: a previous record from another commit is replaced, not merged"
 ws="$(record_workspace)"
-echo '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a2"}' > "$ws/markers/android.json"
 record_json 2026-01-01T00:00:00Z '{"ios":{"platform":"ios","fingerprint":"i1"}}' | jq -c '. + {commit: "old"}' > "$ws/previous.json"
-run_record "$ws" RELEASE_EXISTS=1
+run_record "$ws" RELEASE_EXISTS=1 \
+    ANDROID_SUBMITTED="$(submitted '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a2"}')" ANDROID_RESULT=success
 if assert_equals 0 "$STEP_STATUS" 'status' && assert_equals 'android' "$(jq -r '.targets | keys | join(",")' "$ws/uploaded.json")" 'targets'; then
     pass_case
 fi
@@ -726,9 +730,27 @@ fi
 
 case_start "record: a marker without a fingerprint fails closed"
 ws="$(record_workspace)"
-echo '{"name":"ios","platform":"ios","fingerprint":""}' > "$ws/markers/ios.json"
-run_record "$ws"
+run_record "$ws" \
+    IOS_SUBMITTED="$(submitted '{"name":"ios","platform":"ios","fingerprint":""}')" IOS_RESULT=success
 if assert_equals 1 "$STEP_STATUS" 'status' && assert_not_contains "$(cat "$ws/gh-calls" 2>/dev/null || true)" 'release upload' 'nothing uploaded'; then
+    pass_case
+fi
+
+case_start "record: a submitted target whose job handed over no marker fails closed instead of recording only the others"
+ws="$(record_workspace)"
+run_record "$ws" IOS_RESULT=success ANDROID_RESULT=success \
+    ANDROID_SUBMITTED="$(submitted '{"name":"android","platform":"android","fingerprint":"a1"}')"
+if assert_equals 1 "$STEP_STATUS" 'status' \
+    && assert_contains "$(log_of "$ws")" '::error::ios was submitted' 'missing target named' \
+    && assert_equals '' "$(cat "$ws/gh-calls" 2>/dev/null || true)" 'nothing recorded'; then
+    pass_case
+fi
+
+case_start "record: a target submitted before its job failed is still recorded"
+ws="$(record_workspace)"
+run_record "$ws" RELEASE_EXISTS=1 IOS_RESULT=failure ANDROID_RESULT=failure \
+    IOS_SUBMITTED="$(submitted '{"name":"ios","platform":"ios","fingerprint":"i1"}')"
+if assert_equals 0 "$STEP_STATUS" 'status' && assert_equals 'ios' "$(jq -r '.targets | keys | join(",")' "$ws/uploaded.json")" 'targets'; then
     pass_case
 fi
 
