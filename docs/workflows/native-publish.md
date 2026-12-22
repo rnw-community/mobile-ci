@@ -80,7 +80,7 @@ decided `ota` passes it without building.
 | `android-lint-gate-gradle-cache`   | no       | `true`                                    | Restore/save the Gradle User Home (`caches` + `wrapper`) in the `android-lint-gate` job via `gradle/actions/setup-gradle` with `cache-provider: basic`. Saved only from default-branch runs, read-only elsewhere. `false` skips `setup-gradle` entirely. See [Android lint gate](#android-lint-gate-gradle-cache-and-reports). |
 | `ios-background-modes`             | no       | `''`                                      | Whitespace- or comma-separated `UIBackgroundModes` the iOS app may ship, e.g. `processing remote-notification`, or the literal `none` when the app must declare no background modes (`none` cannot be combined with modes). After `eas build`, the built `.ipa`'s `Info.plist` is read and `ios-publish` fails when its `UIBackgroundModes` differ from this set (extra and missing modes are both named), before the artifact upload and `eas submit`. Empty skips the check. See [iOS background modes](#ios-background-modes). |
 | `credentials-source`               | no       | `secrets`                                 | `secrets` requires `ASC_API_KEY` / `ASC_KEY_ID` / `ASC_ISSUER_ID` (iOS) and `GOOGLE_SERVICE_ACCOUNT_JSON` (Android). `eas` makes them optional and lets `eas build` / `eas submit` use the credentials stored on EAS. `EXPO_TOKEN` stays required. Fails closed on any other value. See [Credentials](#credentials). |
-| `record-scope`                     | no       | `''`                                      | Names this call's store build record (`store-record-<record-scope>.json`), its build and marker artifacts and its concurrency group, so one call per brand in a matrix cannot overwrite, queue behind or cancel another; calls that share a run must each set a distinct, non-empty value. `[A-Za-z0-9._]` with single `-` between them; anything else fails the plan job. Empty keeps the `app-dir` names. See [One call per brand](#one-call-per-brand-record-scope). |
+| `record-scope`                     | no       | `''`                                      | Names this call's store build record (`store-record-<record-scope>.json`), its build artifacts and its concurrency group, so one call per brand in a matrix cannot overwrite, queue behind or cancel another; calls that share a run must each set a distinct, non-empty value. `[A-Za-z0-9._]` with single `-` between them; anything else fails the plan job. Empty keeps the `app-dir` names. See [One call per brand](#one-call-per-brand-record-scope). |
 | `publish-env`                      | no       | `''`                                      | Newline-separated `KEY=VALUE` pairs of non-secret env appended to `$GITHUB_ENV` at the start of `ios-publish`, `android-lint-gate`, and `android-publish`, after the resolved `eas.json` profile env (overriding it outside `eas build`, with a warning when the values differ) and before `eas build`/`eas submit` (or, for `android-lint-gate`, `expo prebuild`) and the pre/post-submit-command hooks. Rejects (fails closed) any line without `=` or whose name does not match `^[A-Za-z_][A-Za-z0-9_]*$`. For secret values use the `EAS_EXTRA_ENV` secret instead — inputs are not masked in logs. |
 
 ## Outputs
@@ -93,7 +93,7 @@ decided `ota` passes it without building.
 | `fingerprints`      | JSON object of target name to the runtime version an OTA for that target must carry: the runtime version `ota-runtime-version` resolves with the project's `expo-updates`, under the target's build env. Empty unless the plan fingerprinted. |
 | `build-number`      | The exported `STORE_BUILD_NUMBER`, empty when none. |
 | `marketing-version` | The exported `STORE_MARKETING_VERSION`, empty when none. |
-| `submissions`       | JSON object of target name to `{platform, submissionId, submissionUrl}` for every target whose `eas submit` succeeded, e.g. `{"acme-ios":{"platform":"ios","submissionId":"<uuid>","submissionUrl":"https://expo.dev/accounts/acme/projects/app/submissions/<uuid>"}}`. `{}` when nothing was submitted (or `decision` is `ota`). The id and URL are read from the `eas submit` log and are empty, with a warning, when the log names no submission page. |
+| `submissions`       | JSON object of target name to `{platform, submissionId, submissionUrl}` for every target whose `eas submit` succeeded, e.g. `{"acme-ios":{"platform":"ios","submissionId":"<uuid>","submissionUrl":"https://expo.dev/accounts/acme/projects/app/submissions/<uuid>"}}`. `{}` when nothing was submitted (or `decision` is `ota`). The id and URL are read from the `eas submit` log and are empty when the log names no submission page (with a warning) or GitHub dropped the URL because it contains a masked value. |
 
 ## Targets
 
@@ -102,6 +102,9 @@ and `android` (when `enable-android`), both on `build-profile` /
 `submit-profile`, and every artifact keeps its pre-`targets` name
 (`ios-publish-build`, `android-publish-build`,
 `android-lint-gate-reports-attempt-<n>`).
+
+One call takes at most 16 targets per platform; split a longer list into calls
+with distinct `record-scope`s.
 
 A non-empty `targets` replaces those four inputs with a matrix, typically
 brand x platform:
@@ -161,14 +164,10 @@ jobs:
 Without it every call shares one concurrency group (GitHub keeps one call
 running and one pending and cancels the rest), one `store-record-<app-dir>.json`
 on the release (the last writer wins), the same `ios-publish-build` /
-`android-publish-build` artifact names (the second upload fails), and one
-`store-submitted-*` marker namespace (a call can record another brand's
-fingerprint). With it the record is `store-record-<record-scope>.json`, every
-per-target artifact name carries `-<record-scope>--<name>`, and the markers
-are `store-submitted-<record-scope>--<name>`. A scope may not contain `--` or
-start or end with `-`, so no scope's artifact prefix is another's. An unscoped
-call's markers are `store-submitted---<name>`, a prefix no scoped call can
-produce, so a scoped call never reads an unscoped one's markers or the reverse.
+`android-publish-build` artifact names (the second upload fails). With it the
+record is `store-record-<record-scope>.json` and every per-target artifact name
+carries `-<record-scope>--<name>`. A scope may not contain `--` or start or end
+with `-`, so no scope's artifact prefix is another's.
 Two unscoped calls in one run still share everything: calls that share a run
 must each set a distinct, non-empty `record-scope`.
 
@@ -338,9 +337,16 @@ of every fingerprint, so `auto` always builds and `ota-only` always fails —
 the safe direction, but no OTA ever ships.
 
 **The store build record.** In `mode: auto` / `ota-only`, or with
-`write-store-record: true`, each publish job writes a marker after its
-`eas submit` succeeds (before the post-submit hook, whose failure does not
-un-ship a binary), and the `record` job merges the markers into
+`write-store-record: true`, the `record` job writes every target that reported
+its submission. Each target reports its name and its submission URL as job
+outputs right after `eas submit` (before the post-submit hook, whose failure
+does not un-ship a binary), so the report reaches the `record` job from any
+runner, including one that keeps artifacts in a local store. The result of the
+publish job proves nothing: GitHub reports a matrix as successful when a leg was
+cancelled before it got a runner. The run fails and names every target that
+reported no submission. The two values are separate plain-text outputs because
+GitHub drops an output that contains a masked value, and a multi-line JSON
+secret masks every brace. The job writes the record as
 `store-record-<app-dir scope>.json` (e.g. `store-record-apps-mobile.json`, or
 `store-record-root.json` for `.`; `store-record-<record-scope>.json` when
 `record-scope` is set) and uploads it to the release-tag's GitHub

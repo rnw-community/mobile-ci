@@ -658,7 +658,6 @@ fi
 record_workspace() {
     local workspace
     workspace="$(new_workflow_workspace "$WORKFLOW_YML" record 'Write the store build record to the release')"
-    mkdir -p "$workspace/markers"
     # shellcheck disable=SC2016
     stub "$workspace" gh '
 dir="$(dirname "$0")/.."
@@ -676,22 +675,30 @@ esac'
     printf '%s\n' "$workspace"
 }
 
+submitted() {
+    jq -nc --arg name "$1" '{"submitted-0": $name, "submission-url-0": "https://expo.dev/submissions/\($name)-id", "submitted-1": ""}'
+}
+
 run_record() {
     local workspace="$1"
     shift
     run_step "$workspace" GH_TOKEN=t REPOSITORY=owner/app RELEASE_TAG=v1.4.0 RECORD_ASSET=store-record-root.json \
-        MARKER_DIR="$workspace/markers" COMMIT=abc123 RUN_ID=4242 RUN_ATTEMPT=1 BUILD_NUMBER=29854170 \
+        IOS_SUBMITTED='{}' ANDROID_SUBMITTED='{}' \
+        IOS_TARGETS='[{"name":"ios","platform":"ios","buildProfile":"production","submitProfile":"production"}]' \
+        ANDROID_TARGETS='[{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production"}]' \
+        FINGERPRINTS='{"ios":"i1","android":"a1"}' COMMIT=abc123 RUN_ID=4242 RUN_ATTEMPT=1 BUILD_NUMBER=29854170 \
         MARKETING_VERSION=1.4.0 "$@"
 }
 
-case_start "record: markers become a schema-1 record uploaded to a release created for the tag"
+case_start "record: submitted targets become a schema-1 record uploaded to a release created for the tag"
 ws="$(record_workspace)"
-echo '{"name":"ios","platform":"ios","buildProfile":"production","submitProfile":"production","fingerprint":"i1"}' > "$ws/markers/ios.json"
-echo '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a1"}' > "$ws/markers/android.json"
-run_record "$ws"
+run_record "$ws" \
+    IOS_SUBMITTED="$(submitted ios)" \
+    ANDROID_SUBMITTED="$(submitted android)"
 if assert_equals 0 "$STEP_STATUS" 'status' \
     && assert_equals '1 v1.4.0 abc123 29854170 1.4.0' "$(jq -r '"\(.schema) \(.tag) \(.commit) \(.buildNumber) \(.marketingVersion)"' "$ws/uploaded.json")" 'header' \
-    && assert_equals 'android=a1,ios=i1' "$(jq -r '.targets | to_entries | map("\(.key)=\(.value.fingerprint)") | join(",")' "$ws/uploaded.json")" 'targets' \
+    && assert_equals 'ios=i1,android=a1' "$(jq -r '.targets | to_entries | map("\(.key)=\(.value.fingerprint)") | join(",")' "$ws/uploaded.json")" 'targets' \
+    && assert_equals 'ios production production https://expo.dev/submissions/ios-id ios-id' "$(jq -r '.targets.ios | "\(.platform) \(.buildProfile) \(.submitProfile) \(.submissionUrl) \(.submissionId)"' "$ws/uploaded.json")" 'ios entry' \
     && assert_contains "$(cat "$ws/gh-calls")" 'release create v1.4.0 --repo owner/app --verify-tag' 'release created from the existing tag' \
     && assert_contains "$(cat "$ws/gh-calls")" '--clobber' 'record replaced on a re-run'; then
     pass_case
@@ -699,9 +706,9 @@ fi
 
 case_start "record: a re-run merges the targets an earlier attempt recorded for the same commit"
 ws="$(record_workspace)"
-echo '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a1"}' > "$ws/markers/android.json"
 record_json 2026-01-01T00:00:00Z '{"ios":{"platform":"ios","fingerprint":"i1"}}' | jq -c '. + {commit: "abc123"}' > "$ws/previous.json"
-run_record "$ws" RELEASE_EXISTS=1
+run_record "$ws" RELEASE_EXISTS=1 \
+    ANDROID_SUBMITTED="$(submitted android)"
 if assert_equals 0 "$STEP_STATUS" 'status' \
     && assert_equals 'android,ios' "$(jq -r '.targets | keys | join(",")' "$ws/uploaded.json")" 'merged targets' \
     && assert_not_contains "$(cat "$ws/gh-calls")" 'release create' 'existing release reused'; then
@@ -710,9 +717,9 @@ fi
 
 case_start "record: a previous record from another commit is replaced, not merged"
 ws="$(record_workspace)"
-echo '{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production","fingerprint":"a2"}' > "$ws/markers/android.json"
 record_json 2026-01-01T00:00:00Z '{"ios":{"platform":"ios","fingerprint":"i1"}}' | jq -c '. + {commit: "old"}' > "$ws/previous.json"
-run_record "$ws" RELEASE_EXISTS=1
+run_record "$ws" RELEASE_EXISTS=1 \
+    ANDROID_SUBMITTED="$(submitted android)"
 if assert_equals 0 "$STEP_STATUS" 'status' && assert_equals 'android' "$(jq -r '.targets | keys | join(",")' "$ws/uploaded.json")" 'targets'; then
     pass_case
 fi
@@ -724,11 +731,28 @@ if assert_equals 0 "$STEP_STATUS" 'status' && assert_equals '' "$(cat "$ws/gh-ca
     pass_case
 fi
 
-case_start "record: a marker without a fingerprint fails closed"
+case_start "record: a submitted target without a fingerprint fails closed"
 ws="$(record_workspace)"
-echo '{"name":"ios","platform":"ios","fingerprint":""}' > "$ws/markers/ios.json"
-run_record "$ws"
-if assert_equals 1 "$STEP_STATUS" 'status' && assert_not_contains "$(cat "$ws/gh-calls" 2>/dev/null || true)" 'release upload' 'nothing uploaded'; then
+run_record "$ws" IOS_SUBMITTED="$(submitted ios)" FINGERPRINTS='{"android":"a1"}'
+if assert_equals 1 "$STEP_STATUS" 'status' \
+    && assert_contains "$(log_of "$ws")" 'no fingerprint for ios,' 'target named' \
+    && assert_equals '' "$(cat "$ws/gh-calls" 2>/dev/null || true)" 'nothing recorded'; then
+    pass_case
+fi
+
+case_start "record: only a target that reported its submission is recorded, with or without a URL"
+ws="$(record_workspace)"
+run_record "$ws" ANDROID_SUBMITTED='{"submitted-3":"android"}'
+if assert_equals 0 "$STEP_STATUS" 'status' \
+    && assert_equals 'android=a1' "$(jq -r '.targets | to_entries | map("\(.key)=\(.value.fingerprint)") | join(",")' "$ws/uploaded.json")" 'targets' \
+    && assert_equals '' "$(jq -r '.targets.android.submissionUrl' "$ws/uploaded.json")" 'dropped URL'; then
+    pass_case
+fi
+
+case_start "record: a dropped target list of one platform does not lose the other's submission"
+ws="$(record_workspace)"
+run_record "$ws" IOS_SUBMITTED="$(submitted ios)" ANDROID_TARGETS=''
+if assert_equals 0 "$STEP_STATUS" 'status' && assert_equals 'ios' "$(jq -r '.targets | keys | join(",")' "$ws/uploaded.json")" 'targets'; then
     pass_case
 fi
 
