@@ -119,14 +119,6 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     pass_case
 fi
 
-for count in 16 17; do
-    case_start "targets: $count targets on one platform against the 16 submitted-target job outputs"
-    run_targets TARGETS="$(jq -nc --argjson n "$count" '[range($n) | {name: "brand-\(.)", platform: "ios"}]')"
-    if assert_equals "$((count > 16))" "$STEP_STATUS" "status ($(cat "$workspace/log"))"; then
-        pass_case
-    fi
-done
-
 for scope in 'brand--a' '-brand' 'brand-' 'a/b' 'a b' "$(printf 'brand-a\nbrand-b')"; do
     case_start "record-scope: '$scope' fails closed, it could collide with another call's artifacts"
     run_targets RECORD_SCOPE="$scope"
@@ -172,40 +164,40 @@ for lane in 'ios-publish iOS ios' 'android-publish Android android'; do
         pass_case
     fi
 
-    case_start "$job: without a store build record the marker still reports the submission"
+    case_start "$job: the submitted target reports its name and submission in the slot of its matrix leg"
     workspace="$(new_workflow_workspace "$WORKFLOW_YML" "$job" 'Record the submitted target')"
-    run_step "$workspace" TARGET_NAME="$platform" TARGET_PLATFORM="$platform" BUILD_PROFILE=production \
-        SUBMIT_PROFILE=production FINGERPRINTS='' RECORD=false SUBMISSION_URL="$SUBMISSION_URL" SLOT=3
-    marker="$(step_output "$workspace" submitted-3)"
+    run_step "$workspace" TARGET_NAME="$platform" SUBMISSION_URL="$SUBMISSION_URL" SLOT=3
+    report="$(step_output "$workspace" submitted-3)"
     if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
-        && assert_equals "$SUBMISSION_URL $SUBMISSION_ID" "$(jq -r '"\(.submissionUrl) \(.submissionId)"' <<< "$marker" 2>/dev/null || true)" 'marker submission'; then
+        && assert_equals "$platform $SUBMISSION_URL" "$report" 'report'; then
         pass_case
     fi
 
-    case_start "$job: with a store build record a missing fingerprint still fails closed"
-    workspace="$(new_workflow_workspace "$WORKFLOW_YML" "$job" 'Record the submitted target')"
-    run_step "$workspace" TARGET_NAME="$platform" TARGET_PLATFORM="$platform" BUILD_PROFILE=production \
-        SUBMIT_PROFILE=production FINGERPRINTS='{}' RECORD=true SUBMISSION_URL="$SUBMISSION_URL"
-    if assert_equals 1 "$STEP_STATUS" 'status'; then
+    case_start "$job: no line of a multi-line JSON secret masks the report, GitHub would drop it"
+    masks="$(jq -n '{type: "service_account", project_id: "app"}' | sed 's/^[[:space:]]*//')"
+    masked="$(grep -cF -e "$masks" <<< "$report" || true)"
+    if assert_equals 0 "$masked" 'masked lines in the report'; then
         pass_case
     fi
 done
 
-case_start 'status: the markers become the submissions output'
+case_start 'status: submitted targets of a failed platform and every target of a successful one become the submissions output'
 workspace="$(new_workflow_workspace "$WORKFLOW_YML" status 'Collect the submissions')"
-ios="$(jq -nc --arg url "$SUBMISSION_URL" --arg id "$SUBMISSION_ID" '{"submitted-0": ({name: "brand-a-ios", platform: "ios", submissionUrl: $url, submissionId: $id} | tojson), "submitted-1": ""}')"
-android="$(jq -nc '{"submitted-0": ({name: "brand-a-android", platform: "android", submissionUrl: "", submissionId: ""} | tojson)}')"
-run_step "$workspace" IOS_SUBMITTED="$ios" ANDROID_SUBMITTED="$android"
+run_step "$workspace" IOS_RESULT=failure ANDROID_RESULT=success \
+    IOS_TARGETS='[{"name":"brand-a-ios","platform":"ios"},{"name":"brand-b-ios","platform":"ios"}]' \
+    ANDROID_TARGETS='[{"name":"brand-a-android","platform":"android"}]' \
+    IOS_SUBMITTED="$(jq -nc --arg report "brand-a-ios $SUBMISSION_URL" '{"submitted-0": $report, "submitted-1": ""}')" ANDROID_SUBMITTED='{}'
 submissions="$(step_output "$workspace" submissions)"
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     && assert_equals "ios $SUBMISSION_ID" "$(jq -r '.["brand-a-ios"] | "\(.platform) \(.submissionId)"' <<< "$submissions")" 'ios entry' \
-    && assert_equals 'android ' "$(jq -r '.["brand-a-android"] | "\(.platform) \(.submissionId)"' <<< "$submissions")" 'android entry'; then
+    && assert_equals 'android ' "$(jq -r '.["brand-a-android"] | "\(.platform) \(.submissionId)"' <<< "$submissions")" 'android entry' \
+    && assert_equals 2 "$(jq length <<< "$submissions")" 'unsubmitted target left out'; then
     pass_case
 fi
 
-case_start 'status: no marker is an empty submissions object'
+case_start 'status: no submitted target is an empty submissions object'
 workspace="$(new_workflow_workspace "$WORKFLOW_YML" status 'Collect the submissions')"
-run_step "$workspace" IOS_SUBMITTED='{}' ANDROID_SUBMITTED='{}'
+run_step "$workspace" IOS_SUBMITTED='' ANDROID_SUBMITTED='' IOS_RESULT=skipped ANDROID_RESULT=skipped IOS_TARGETS='' ANDROID_TARGETS=''
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     && assert_equals '{}' "$(step_output "$workspace" submissions)" 'submissions'; then
     pass_case
@@ -263,9 +255,14 @@ for job, key_step, flag, secret in (
         problems.append(f'{job}: must output submitted-0 to submitted-15')
 for job, name in (('record', 'Write the store build record to the release'), ('status', 'Collect the submissions')):
     env = step(job, name).get('env', {})
-    for key, source in (('IOS_SUBMITTED', 'ios-publish'), ('ANDROID_SUBMITTED', 'android-publish')):
-        if env.get(key) != f'${{{{ toJSON(needs.{source}.outputs) }}}}':
-            problems.append(f'{job}: {key} must read the {source} job outputs')
+    for platform in ('ios', 'android'):
+        for key, source in (
+            ('SUBMITTED', f'toJSON(needs.{platform}-publish.outputs)'),
+            ('RESULT', f'needs.{platform}-publish.result'),
+            ('TARGETS', f'needs.plan.outputs.{platform}-targets'),
+        ):
+            if env.get(f'{platform.upper()}_{key}') != f'${{{{ {source} }}}}':
+                problems.append(f'{job}: {platform.upper()}_{key} must read {source}')
     if any('download-artifact' in str(candidate.get('uses', '')) for candidate in jobs[job]['steps']):
         problems.append(f'{job}: markers must not travel as artifacts, a runner with a local artifact store hides them')
 if problems:

@@ -339,7 +339,7 @@ on:
             record-scope:
                 description: >-
                     Names this call's store build record (store-record-<record-scope>.json
-                    instead of store-record-<app-dir>.json), its build and marker
+                    instead of store-record-<app-dir>.json), its build
                     artifacts and its concurrency group, so a caller can run this
                     workflow once per brand in a matrix without the calls
                     overwriting or cancelling each other. Calls that share a run
@@ -424,7 +424,7 @@ on:
                     JSON object of target name to {platform, submissionId,
                     submissionUrl} for every target whose eas submit succeeded; {}
                     when nothing was submitted. submissionId and submissionUrl are
-                    empty when the EAS log named no submission page.
+                    empty when no submission page was reported.
                 value: ${{ jobs.status.outputs.submissions }}
 
 concurrency:
@@ -551,11 +551,6 @@ jobs:
                   count="$(jq 'length' <<< "$requested")"
                   if [ "$count" -eq 0 ]; then
                     echo "::error::No publish target: enable-ios and enable-android are both false and targets is empty."
-                    exit 1
-                  fi
-
-                  if [ "$(jq '[group_by(.platform)[] | length] | max' <<< "$requested")" -gt 16 ]; then
-                    echo "::error::targets names more than 16 targets for one platform, and each publish job hands its result over in one of 16 job outputs; split the call, with a distinct record-scope each."
                     exit 1
                   fi
 
@@ -1084,7 +1079,7 @@ jobs:
             matrix:
                 name: ${{ fromJSON(needs.plan.outputs.ios-targets).*.name }}
                 include: ${{ fromJSON(needs.plan.outputs.ios-targets) }}
-        outputs:
+        outputs: &submitted-outputs
             submitted-0: ${{ steps.submitted.outputs.submitted-0 }}
             submitted-1: ${{ steps.submitted.outputs.submitted-1 }}
             submitted-2: ${{ steps.submitted.outputs.submitted-2 }}
@@ -1553,38 +1548,20 @@ jobs:
                   fi
                   echo "submission-url=$submission_url" >> "$GITHUB_OUTPUT"
 
-            - name: Record the submitted target
+            - &record-submitted-target
+              name: Record the submitted target
               id: submitted
               shell: bash
               env:
                   SLOT: ${{ strategy.job-index }}
                   TARGET_NAME: ${{ matrix.name }}
-                  TARGET_PLATFORM: ${{ matrix.platform }}
-                  BUILD_PROFILE: ${{ matrix.buildProfile }}
-                  SUBMIT_PROFILE: ${{ matrix.submitProfile }}
-                  FINGERPRINTS: ${{ needs.plan.outputs.fingerprints }}
-                  RECORD: ${{ needs.plan.outputs.record }}
                   SUBMISSION_URL: ${{ steps.submit.outputs.submission-url }}
               run: |
                   set -euo pipefail
-                  fingerprint=''
-                  if [ -n "$FINGERPRINTS" ]; then
-                    fingerprint="$(jq -r --arg name "$TARGET_NAME" '.[$name] // ""' <<< "$FINGERPRINTS")"
+                  if [ "$SLOT" -gt 15 ]; then
+                    echo "::warning::$TARGET_NAME is beyond the 16 targets per platform that can report a submission, so its submission page is not reported, and it is recorded only when every target of its platform succeeds."
                   fi
-                  if [ "$RECORD" = true ] && [ -z "$fingerprint" ]; then
-                    echo "::error::The plan job computed no fingerprint for target $TARGET_NAME, so its submitted build cannot be recorded."
-                    exit 1
-                  fi
-                  submission_id=''
-                  if [ -n "$SUBMISSION_URL" ]; then
-                    submission_id="${SUBMISSION_URL##*/}"
-                  fi
-                  marker="$(jq -nc --arg name "$TARGET_NAME" --arg platform "$TARGET_PLATFORM" \
-                    --arg buildProfile "$BUILD_PROFILE" --arg submitProfile "$SUBMIT_PROFILE" \
-                    --arg fingerprint "$fingerprint" \
-                    --arg submissionUrl "$SUBMISSION_URL" --arg submissionId "$submission_id" \
-                    '{name: $name, platform: $platform, buildProfile: $buildProfile, submitProfile: $submitProfile, fingerprint: $fingerprint, submissionUrl: $submissionUrl, submissionId: $submissionId}')"
-                  echo "submitted-${SLOT}=$marker" >> "$GITHUB_OUTPUT"
+                  echo "submitted-${SLOT}=$TARGET_NAME $SUBMISSION_URL" >> "$GITHUB_OUTPUT"
 
             - name: Run iOS post-submit command
               if: inputs.ios-post-submit-command != ''
@@ -1959,23 +1936,7 @@ jobs:
             matrix:
                 name: ${{ fromJSON(needs.plan.outputs.android-targets).*.name }}
                 include: ${{ fromJSON(needs.plan.outputs.android-targets) }}
-        outputs:
-            submitted-0: ${{ steps.submitted.outputs.submitted-0 }}
-            submitted-1: ${{ steps.submitted.outputs.submitted-1 }}
-            submitted-2: ${{ steps.submitted.outputs.submitted-2 }}
-            submitted-3: ${{ steps.submitted.outputs.submitted-3 }}
-            submitted-4: ${{ steps.submitted.outputs.submitted-4 }}
-            submitted-5: ${{ steps.submitted.outputs.submitted-5 }}
-            submitted-6: ${{ steps.submitted.outputs.submitted-6 }}
-            submitted-7: ${{ steps.submitted.outputs.submitted-7 }}
-            submitted-8: ${{ steps.submitted.outputs.submitted-8 }}
-            submitted-9: ${{ steps.submitted.outputs.submitted-9 }}
-            submitted-10: ${{ steps.submitted.outputs.submitted-10 }}
-            submitted-11: ${{ steps.submitted.outputs.submitted-11 }}
-            submitted-12: ${{ steps.submitted.outputs.submitted-12 }}
-            submitted-13: ${{ steps.submitted.outputs.submitted-13 }}
-            submitted-14: ${{ steps.submitted.outputs.submitted-14 }}
-            submitted-15: ${{ steps.submitted.outputs.submitted-15 }}
+        outputs: *submitted-outputs
         permissions:
             contents: read
         runs-on: ${{ fromJSON(inputs.android-runner-labels) }}
@@ -2520,38 +2481,7 @@ jobs:
                   fi
                   echo "submission-url=$submission_url" >> "$GITHUB_OUTPUT"
 
-            - name: Record the submitted target
-              id: submitted
-              shell: bash
-              env:
-                  SLOT: ${{ strategy.job-index }}
-                  TARGET_NAME: ${{ matrix.name }}
-                  TARGET_PLATFORM: ${{ matrix.platform }}
-                  BUILD_PROFILE: ${{ matrix.buildProfile }}
-                  SUBMIT_PROFILE: ${{ matrix.submitProfile }}
-                  FINGERPRINTS: ${{ needs.plan.outputs.fingerprints }}
-                  RECORD: ${{ needs.plan.outputs.record }}
-                  SUBMISSION_URL: ${{ steps.submit.outputs.submission-url }}
-              run: |
-                  set -euo pipefail
-                  fingerprint=''
-                  if [ -n "$FINGERPRINTS" ]; then
-                    fingerprint="$(jq -r --arg name "$TARGET_NAME" '.[$name] // ""' <<< "$FINGERPRINTS")"
-                  fi
-                  if [ "$RECORD" = true ] && [ -z "$fingerprint" ]; then
-                    echo "::error::The plan job computed no fingerprint for target $TARGET_NAME, so its submitted build cannot be recorded."
-                    exit 1
-                  fi
-                  submission_id=''
-                  if [ -n "$SUBMISSION_URL" ]; then
-                    submission_id="${SUBMISSION_URL##*/}"
-                  fi
-                  marker="$(jq -nc --arg name "$TARGET_NAME" --arg platform "$TARGET_PLATFORM" \
-                    --arg buildProfile "$BUILD_PROFILE" --arg submitProfile "$SUBMIT_PROFILE" \
-                    --arg fingerprint "$fingerprint" \
-                    --arg submissionUrl "$SUBMISSION_URL" --arg submissionId "$submission_id" \
-                    '{name: $name, platform: $platform, buildProfile: $buildProfile, submitProfile: $submitProfile, fingerprint: $fingerprint, submissionUrl: $submissionUrl, submissionId: $submissionId}')"
-                  echo "submitted-${SLOT}=$marker" >> "$GITHUB_OUTPUT"
+            - *record-submitted-target
 
             - name: Run Android post-submit command
               if: inputs.android-post-submit-command != ''
@@ -2594,6 +2524,7 @@ jobs:
                   ANDROID_RESULT: ${{ needs.android-publish.result }}
                   IOS_TARGETS: ${{ needs.plan.outputs.ios-targets }}
                   ANDROID_TARGETS: ${{ needs.plan.outputs.android-targets }}
+                  FINGERPRINTS: ${{ needs.plan.outputs.fingerprints }}
                   COMMIT: ${{ github.sha }}
                   RUN_ID: ${{ github.run_id }}
                   RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -2601,20 +2532,24 @@ jobs:
                   MARKETING_VERSION: ${{ needs.plan.outputs.marketing-version }}
               run: |
                   set -euo pipefail
-                  markers="$(jq -nc --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" \
-                    '[($ios // {}), ($android // {}) | .[] | select(. != "") | fromjson] | sort_by(.name)')"
-                  missing="$(jq -nr --argjson markers "$markers" \
-                    --arg iosResult "$IOS_RESULT" --argjson ios "${IOS_TARGETS:-[]}" \
-                    --arg androidResult "$ANDROID_RESULT" --argjson android "${ANDROID_TARGETS:-[]}" '
-                    ((if $iosResult == "success" then $ios else [] end) + (if $androidResult == "success" then $android else [] end)
-                     | map(.name)) - ($markers | map(.name)) | join(", ")')"
-                  if [ -n "$missing" ]; then
-                    echo "::error::${missing} was submitted, but its publish job handed over no marker; recording the rest would leave a stale baseline for it, so nothing is recorded."
-                    exit 1
-                  fi
-                  if [ "$markers" = '[]' ]; then
+                  shipped="$(jq -nc --argjson iosSubmitted "${IOS_SUBMITTED:-null}" --argjson androidSubmitted "${ANDROID_SUBMITTED:-null}" \
+                    --arg iosResult "$IOS_RESULT" --argjson iosTargets "${IOS_TARGETS:-[]}" \
+                    --arg androidResult "$ANDROID_RESULT" --argjson androidTargets "${ANDROID_TARGETS:-[]}" \
+                    --argjson fingerprints "${FINGERPRINTS:-null}" '
+                    ([$iosSubmitted, $androidSubmitted | .[]? | select(. != "") | split(" ") | {(.[0]): (.[1] // "")}] | add // {}) as $urls
+                    | [($iosTargets[] | select($iosResult == "success" or $urls[.name] != null)),
+                       ($androidTargets[] | select($androidResult == "success" or $urls[.name] != null))]
+                    | map(($urls[.name] // "") as $url
+                      | {(.name): {platform, buildProfile, submitProfile, fingerprint: $fingerprints[.name], submissionUrl: $url, submissionId: ($url | split("/") | last // "")}})
+                    | add // {}')"
+                  if [ "$shipped" = '{}' ]; then
                     echo "::warning::No target reported a successful submit, so release ${RELEASE_TAG} gets no store build record."
                     exit 0
+                  fi
+                  unfingerprinted="$(jq -r 'to_entries | map(select((.value.fingerprint // "") == "") | .key) | join(", ")' <<< "$shipped")"
+                  if [ -n "$unfingerprinted" ]; then
+                    echo "::error::The plan job computed no fingerprint for ${unfingerprinted}, so the submitted builds cannot be recorded."
+                    exit 1
                   fi
                   record_dir="$RUNNER_TEMP/native-publish-record"
                   mkdir -p "$record_dir"
@@ -2626,21 +2561,15 @@ jobs:
                     previous="$(jq -c --arg commit "$COMMIT" 'if .schema == 1 and .commit == $commit and (.targets | type) == "object" then .targets else {} end' "$record_dir/previous/$RECORD_ASSET" 2>/dev/null || echo '{}')"
                   fi
 
-                  if ! jq \
+                  jq \
                     --argjson previous "$previous" \
                     --arg tag "$RELEASE_TAG" --arg commit "$COMMIT" \
                     --arg runId "$RUN_ID" --arg runAttempt "$RUN_ATTEMPT" \
                     --arg recordedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
                     --arg buildNumber "$BUILD_NUMBER" --arg marketingVersion "$MARKETING_VERSION" '
-                    if all(.[]; (.name | type) == "string" and (.platform | type) == "string" and ((.fingerprint // "") | length) > 0) | not
-                    then error("a submitted-target marker is missing its name, platform or fingerprint") else . end
-                    | {schema: 1, tag: $tag, commit: $commit, runId: $runId, runAttempt: $runAttempt,
-                       recordedAt: $recordedAt, buildNumber: $buildNumber, marketingVersion: $marketingVersion,
-                       targets: ($previous + (map({(.name): (del(.name))}) | add))}' \
-                    <<< "$markers" > "$record"; then
-                    echo "::error::Cannot compose the store build record from the submitted-target markers; nothing is recorded."
-                    exit 1
-                  fi
+                    {schema: 1, tag: $tag, commit: $commit, runId: $runId, runAttempt: $runAttempt,
+                     recordedAt: $recordedAt, buildNumber: $buildNumber, marketingVersion: $marketingVersion,
+                     targets: ($previous + .)}' <<< "$shipped" > "$record"
 
                   if ! gh release view "$RELEASE_TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
                     if ! gh release create "$RELEASE_TAG" --repo "$REPOSITORY" --verify-tag --title "$RELEASE_TAG" \
@@ -2671,11 +2600,21 @@ jobs:
               env:
                   IOS_SUBMITTED: ${{ toJSON(needs.ios-publish.outputs) }}
                   ANDROID_SUBMITTED: ${{ toJSON(needs.android-publish.outputs) }}
+                  IOS_RESULT: ${{ needs.ios-publish.result }}
+                  ANDROID_RESULT: ${{ needs.android-publish.result }}
+                  IOS_TARGETS: ${{ needs.plan.outputs.ios-targets }}
+                  ANDROID_TARGETS: ${{ needs.plan.outputs.android-targets }}
               run: |
                   set -euo pipefail
-                  markers="$(jq -nc --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" \
-                    '[($ios // {}), ($android // {}) | .[] | select(. != "") | fromjson] | sort_by(.name)')"
-                  submissions="$(jq -c 'map({(.name): {platform, submissionId: (.submissionId // ""), submissionUrl: (.submissionUrl // "")}}) | add // {}' <<< "$markers")"
+                  submissions="$(jq -nc --argjson iosSubmitted "${IOS_SUBMITTED:-null}" --argjson androidSubmitted "${ANDROID_SUBMITTED:-null}" \
+                    --arg iosResult "$IOS_RESULT" --argjson iosTargets "${IOS_TARGETS:-[]}" \
+                    --arg androidResult "$ANDROID_RESULT" --argjson androidTargets "${ANDROID_TARGETS:-[]}" '
+                    ([$iosSubmitted, $androidSubmitted | .[]? | select(. != "") | split(" ") | {(.[0]): (.[1] // "")}] | add // {}) as $urls
+                    | [($iosTargets[] | select($iosResult == "success" or $urls[.name] != null)),
+                       ($androidTargets[] | select($androidResult == "success" or $urls[.name] != null))]
+                    | map(($urls[.name] // "") as $url
+                      | {(.name): {platform, submissionUrl: $url, submissionId: ($url | split("/") | last // "")}})
+                    | add // {}')"
                   echo "Submissions: $submissions"
                   echo "submissions=$submissions" >> "$GITHUB_OUTPUT"
 
