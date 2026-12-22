@@ -444,6 +444,7 @@ jobs:
         env:
             HAS_EAS_EXTRA_ENV: ${{ secrets.EAS_EXTRA_ENV != '' }}
         outputs:
+            targets: ${{ steps.resolved.outputs.targets }}
             ios-targets: ${{ steps.resolved.outputs.ios-targets }}
             android-targets: ${{ steps.resolved.outputs.android-targets }}
             has-ios: ${{ steps.targets.outputs.has-ios }}
@@ -551,6 +552,11 @@ jobs:
                   count="$(jq 'length' <<< "$requested")"
                   if [ "$count" -eq 0 ]; then
                     echo "::error::No publish target: enable-ios and enable-android are both false and targets is empty."
+                    exit 1
+                  fi
+
+                  if [ "$(jq '[group_by(.platform)[] | length] | max' <<< "$requested")" -gt 16 ]; then
+                    echo "::error::targets names more than 16 targets for one platform, and a publish job can report only 16 submissions; split the call, with a distinct record-scope each."
                     exit 1
                   fi
 
@@ -1079,7 +1085,7 @@ jobs:
             matrix:
                 name: ${{ fromJSON(needs.plan.outputs.ios-targets).*.name }}
                 include: ${{ fromJSON(needs.plan.outputs.ios-targets) }}
-        outputs: &submitted-outputs
+        outputs:
             submitted-0: ${{ steps.submitted.outputs.submitted-0 }}
             submitted-1: ${{ steps.submitted.outputs.submitted-1 }}
             submitted-2: ${{ steps.submitted.outputs.submitted-2 }}
@@ -1096,6 +1102,22 @@ jobs:
             submitted-13: ${{ steps.submitted.outputs.submitted-13 }}
             submitted-14: ${{ steps.submitted.outputs.submitted-14 }}
             submitted-15: ${{ steps.submitted.outputs.submitted-15 }}
+            submission-url-0: ${{ steps.submitted.outputs.submission-url-0 }}
+            submission-url-1: ${{ steps.submitted.outputs.submission-url-1 }}
+            submission-url-2: ${{ steps.submitted.outputs.submission-url-2 }}
+            submission-url-3: ${{ steps.submitted.outputs.submission-url-3 }}
+            submission-url-4: ${{ steps.submitted.outputs.submission-url-4 }}
+            submission-url-5: ${{ steps.submitted.outputs.submission-url-5 }}
+            submission-url-6: ${{ steps.submitted.outputs.submission-url-6 }}
+            submission-url-7: ${{ steps.submitted.outputs.submission-url-7 }}
+            submission-url-8: ${{ steps.submitted.outputs.submission-url-8 }}
+            submission-url-9: ${{ steps.submitted.outputs.submission-url-9 }}
+            submission-url-10: ${{ steps.submitted.outputs.submission-url-10 }}
+            submission-url-11: ${{ steps.submitted.outputs.submission-url-11 }}
+            submission-url-12: ${{ steps.submitted.outputs.submission-url-12 }}
+            submission-url-13: ${{ steps.submitted.outputs.submission-url-13 }}
+            submission-url-14: ${{ steps.submitted.outputs.submission-url-14 }}
+            submission-url-15: ${{ steps.submitted.outputs.submission-url-15 }}
         permissions:
             contents: read
         runs-on: ${{ fromJSON(inputs.ios-runner-labels) }}
@@ -1548,8 +1570,7 @@ jobs:
                   fi
                   echo "submission-url=$submission_url" >> "$GITHUB_OUTPUT"
 
-            - &record-submitted-target
-              name: Record the submitted target
+            - name: Record the submitted target
               id: submitted
               shell: bash
               env:
@@ -1558,10 +1579,10 @@ jobs:
                   SUBMISSION_URL: ${{ steps.submit.outputs.submission-url }}
               run: |
                   set -euo pipefail
-                  if [ "$SLOT" -gt 15 ]; then
-                    echo "::warning::$TARGET_NAME is beyond the 16 targets per platform that can report a submission, so its submission page is not reported, and it is recorded only when every target of its platform succeeds."
-                  fi
-                  echo "submitted-${SLOT}=$TARGET_NAME $SUBMISSION_URL" >> "$GITHUB_OUTPUT"
+                  {
+                    echo "submitted-${SLOT}=$TARGET_NAME"
+                    echo "submission-url-${SLOT}=$SUBMISSION_URL"
+                  } >> "$GITHUB_OUTPUT"
 
             - name: Run iOS post-submit command
               if: inputs.ios-post-submit-command != ''
@@ -1936,7 +1957,39 @@ jobs:
             matrix:
                 name: ${{ fromJSON(needs.plan.outputs.android-targets).*.name }}
                 include: ${{ fromJSON(needs.plan.outputs.android-targets) }}
-        outputs: *submitted-outputs
+        outputs:
+            submitted-0: ${{ steps.submitted.outputs.submitted-0 }}
+            submitted-1: ${{ steps.submitted.outputs.submitted-1 }}
+            submitted-2: ${{ steps.submitted.outputs.submitted-2 }}
+            submitted-3: ${{ steps.submitted.outputs.submitted-3 }}
+            submitted-4: ${{ steps.submitted.outputs.submitted-4 }}
+            submitted-5: ${{ steps.submitted.outputs.submitted-5 }}
+            submitted-6: ${{ steps.submitted.outputs.submitted-6 }}
+            submitted-7: ${{ steps.submitted.outputs.submitted-7 }}
+            submitted-8: ${{ steps.submitted.outputs.submitted-8 }}
+            submitted-9: ${{ steps.submitted.outputs.submitted-9 }}
+            submitted-10: ${{ steps.submitted.outputs.submitted-10 }}
+            submitted-11: ${{ steps.submitted.outputs.submitted-11 }}
+            submitted-12: ${{ steps.submitted.outputs.submitted-12 }}
+            submitted-13: ${{ steps.submitted.outputs.submitted-13 }}
+            submitted-14: ${{ steps.submitted.outputs.submitted-14 }}
+            submitted-15: ${{ steps.submitted.outputs.submitted-15 }}
+            submission-url-0: ${{ steps.submitted.outputs.submission-url-0 }}
+            submission-url-1: ${{ steps.submitted.outputs.submission-url-1 }}
+            submission-url-2: ${{ steps.submitted.outputs.submission-url-2 }}
+            submission-url-3: ${{ steps.submitted.outputs.submission-url-3 }}
+            submission-url-4: ${{ steps.submitted.outputs.submission-url-4 }}
+            submission-url-5: ${{ steps.submitted.outputs.submission-url-5 }}
+            submission-url-6: ${{ steps.submitted.outputs.submission-url-6 }}
+            submission-url-7: ${{ steps.submitted.outputs.submission-url-7 }}
+            submission-url-8: ${{ steps.submitted.outputs.submission-url-8 }}
+            submission-url-9: ${{ steps.submitted.outputs.submission-url-9 }}
+            submission-url-10: ${{ steps.submitted.outputs.submission-url-10 }}
+            submission-url-11: ${{ steps.submitted.outputs.submission-url-11 }}
+            submission-url-12: ${{ steps.submitted.outputs.submission-url-12 }}
+            submission-url-13: ${{ steps.submitted.outputs.submission-url-13 }}
+            submission-url-14: ${{ steps.submitted.outputs.submission-url-14 }}
+            submission-url-15: ${{ steps.submitted.outputs.submission-url-15 }}
         permissions:
             contents: read
         runs-on: ${{ fromJSON(inputs.android-runner-labels) }}
@@ -2481,7 +2534,19 @@ jobs:
                   fi
                   echo "submission-url=$submission_url" >> "$GITHUB_OUTPUT"
 
-            - *record-submitted-target
+            - name: Record the submitted target
+              id: submitted
+              shell: bash
+              env:
+                  SLOT: ${{ strategy.job-index }}
+                  TARGET_NAME: ${{ matrix.name }}
+                  SUBMISSION_URL: ${{ steps.submit.outputs.submission-url }}
+              run: |
+                  set -euo pipefail
+                  {
+                    echo "submitted-${SLOT}=$TARGET_NAME"
+                    echo "submission-url-${SLOT}=$SUBMISSION_URL"
+                  } >> "$GITHUB_OUTPUT"
 
             - name: Run Android post-submit command
               if: inputs.android-post-submit-command != ''
@@ -2520,10 +2585,7 @@ jobs:
                   RECORD_ASSET: ${{ needs.plan.outputs.record-asset }}
                   IOS_SUBMITTED: ${{ toJSON(needs.ios-publish.outputs) }}
                   ANDROID_SUBMITTED: ${{ toJSON(needs.android-publish.outputs) }}
-                  IOS_RESULT: ${{ needs.ios-publish.result }}
-                  ANDROID_RESULT: ${{ needs.android-publish.result }}
-                  IOS_TARGETS: ${{ needs.plan.outputs.ios-targets }}
-                  ANDROID_TARGETS: ${{ needs.plan.outputs.android-targets }}
+                  TARGETS: ${{ needs.plan.outputs.targets }}
                   FINGERPRINTS: ${{ needs.plan.outputs.fingerprints }}
                   COMMIT: ${{ github.sha }}
                   RUN_ID: ${{ github.run_id }}
@@ -2532,16 +2594,13 @@ jobs:
                   MARKETING_VERSION: ${{ needs.plan.outputs.marketing-version }}
               run: |
                   set -euo pipefail
-                  shipped="$(jq -nc --argjson iosSubmitted "${IOS_SUBMITTED:-null}" --argjson androidSubmitted "${ANDROID_SUBMITTED:-null}" \
-                    --arg iosResult "$IOS_RESULT" --argjson iosTargets "${IOS_TARGETS:-[]}" \
-                    --arg androidResult "$ANDROID_RESULT" --argjson androidTargets "${ANDROID_TARGETS:-[]}" \
-                    --argjson fingerprints "${FINGERPRINTS:-null}" '
-                    ([$iosSubmitted, $androidSubmitted | .[]? | select(. != "") | split(" ") | {(.[0]): (.[1] // "")}] | add // {}) as $urls
-                    | [($iosTargets[] | select($iosResult == "success" or $urls[.name] != null)),
-                       ($androidTargets[] | select($androidResult == "success" or $urls[.name] != null))]
-                    | map(($urls[.name] // "") as $url
+                  shipped="$(jq -c --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" --argjson fingerprints "${FINGERPRINTS:-null}" '
+                    ([$ios, $android | . as $outputs | range(16)
+                      | {name: ($outputs["submitted-\(.)"] // ""), url: ($outputs["submission-url-\(.)"] // "")}
+                      | select(.name != "") | {(.name): .url}] | add // {}) as $urls
+                    | map($urls[.name] as $url | select($url != null)
                       | {(.name): {platform, buildProfile, submitProfile, fingerprint: $fingerprints[.name], submissionUrl: $url, submissionId: ($url | split("/") | last // "")}})
-                    | add // {}')"
+                    | add // {}' <<< "${TARGETS:-[]}")"
                   if [ "$shipped" = '{}' ]; then
                     echo "::warning::No target reported a successful submit, so release ${RELEASE_TAG} gets no store build record."
                     exit 0
@@ -2600,21 +2659,16 @@ jobs:
               env:
                   IOS_SUBMITTED: ${{ toJSON(needs.ios-publish.outputs) }}
                   ANDROID_SUBMITTED: ${{ toJSON(needs.android-publish.outputs) }}
-                  IOS_RESULT: ${{ needs.ios-publish.result }}
-                  ANDROID_RESULT: ${{ needs.android-publish.result }}
-                  IOS_TARGETS: ${{ needs.plan.outputs.ios-targets }}
-                  ANDROID_TARGETS: ${{ needs.plan.outputs.android-targets }}
+                  TARGETS: ${{ needs.plan.outputs.targets }}
               run: |
                   set -euo pipefail
-                  submissions="$(jq -nc --argjson iosSubmitted "${IOS_SUBMITTED:-null}" --argjson androidSubmitted "${ANDROID_SUBMITTED:-null}" \
-                    --arg iosResult "$IOS_RESULT" --argjson iosTargets "${IOS_TARGETS:-[]}" \
-                    --arg androidResult "$ANDROID_RESULT" --argjson androidTargets "${ANDROID_TARGETS:-[]}" '
-                    ([$iosSubmitted, $androidSubmitted | .[]? | select(. != "") | split(" ") | {(.[0]): (.[1] // "")}] | add // {}) as $urls
-                    | [($iosTargets[] | select($iosResult == "success" or $urls[.name] != null)),
-                       ($androidTargets[] | select($androidResult == "success" or $urls[.name] != null))]
-                    | map(($urls[.name] // "") as $url
+                  submissions="$(jq -c --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" '
+                    ([$ios, $android | . as $outputs | range(16)
+                      | {name: ($outputs["submitted-\(.)"] // ""), url: ($outputs["submission-url-\(.)"] // "")}
+                      | select(.name != "") | {(.name): .url}] | add // {}) as $urls
+                    | map($urls[.name] as $url | select($url != null)
                       | {(.name): {platform, submissionUrl: $url, submissionId: ($url | split("/") | last // "")}})
-                    | add // {}')"
+                    | add // {}' <<< "${TARGETS:-[]}")"
                   echo "Submissions: $submissions"
                   echo "submissions=$submissions" >> "$GITHUB_OUTPUT"
 
@@ -2631,6 +2685,8 @@ jobs:
                   LINT_RESULT: ${{ needs.android-lint-gate.result }}
                   ANDROID_RESULT: ${{ needs.android-publish.result }}
                   RECORD_RESULT: ${{ needs.record.result }}
+                  TARGETS: ${{ needs.plan.outputs.targets }}
+                  SUBMISSIONS: ${{ steps.submissions.outputs.submissions }}
               run: |
                   set -euo pipefail
                   if [ "$PLAN_RESULT" != success ]; then
@@ -2661,6 +2717,12 @@ jobs:
                       echo "Android publish failed or did not run."
                       failed=1
                     fi
+                  fi
+
+                  unsubmitted="$(jq -r --argjson submissions "$SUBMISSIONS" 'map(.name) - ($submissions | keys) | join(", ")' <<< "$TARGETS")"
+                  if [ -n "$unsubmitted" ]; then
+                    echo "::error::No submission was reported for ${unsubmitted}. A leg that never got a runner leaves its publish job successful, and a target name that contains a masked value is dropped."
+                    failed=1
                   fi
 
                   if [ "$RECORD" = "true" ] && [ "$RECORD_RESULT" != "success" ]; then

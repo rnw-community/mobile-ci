@@ -93,7 +93,7 @@ decided `ota` passes it without building.
 | `fingerprints`      | JSON object of target name to the runtime version an OTA for that target must carry: the runtime version `ota-runtime-version` resolves with the project's `expo-updates`, under the target's build env. Empty unless the plan fingerprinted. |
 | `build-number`      | The exported `STORE_BUILD_NUMBER`, empty when none. |
 | `marketing-version` | The exported `STORE_MARKETING_VERSION`, empty when none. |
-| `submissions`       | JSON object of target name to `{platform, submissionId, submissionUrl}` for every target whose `eas submit` succeeded, e.g. `{"acme-ios":{"platform":"ios","submissionId":"<uuid>","submissionUrl":"https://expo.dev/accounts/acme/projects/app/submissions/<uuid>"}}`. `{}` when nothing was submitted (or `decision` is `ota`). The id and URL are read from the `eas submit` log and are empty when the log names no submission page (with a warning) or the target reported none. |
+| `submissions`       | JSON object of target name to `{platform, submissionId, submissionUrl}` for every target whose `eas submit` succeeded, e.g. `{"acme-ios":{"platform":"ios","submissionId":"<uuid>","submissionUrl":"https://expo.dev/accounts/acme/projects/app/submissions/<uuid>"}}`. `{}` when nothing was submitted (or `decision` is `ota`). The id and URL are read from the `eas submit` log and are empty when the log names no submission page (with a warning) or GitHub dropped the URL because it contains a masked value. |
 
 ## Targets
 
@@ -103,9 +103,8 @@ and `android` (when `enable-android`), both on `build-profile` /
 (`ios-publish-build`, `android-publish-build`,
 `android-lint-gate-reports-attempt-<n>`).
 
-The first 16 targets of a platform report their submission on their own. A
-later one has an empty submission URL, and when another target of its platform
-fails it is left out of the store build record and of `submissions`.
+One call takes at most 16 targets per platform; split a longer list into calls
+with distinct `record-scope`s.
 
 A non-empty `targets` replaces those four inputs with a matrix, typically
 brand x platform:
@@ -338,14 +337,16 @@ of every fingerprint, so `auto` always builds and `ota-only` always fails —
 the safe direction, but no OTA ever ships.
 
 **The store build record.** In `mode: auto` / `ota-only`, or with
-`write-store-record: true`, the `record` job writes every target of a platform
-whose publish job succeeded. When a publish job failed, it writes the targets
-that had already submitted: each target reports its name and submission URL as
-a job output right after `eas submit` (before the post-submit hook, whose
-failure does not un-ship a binary), so the report reaches the `record` job from
-any runner, including one that keeps artifacts in a local store. The report is
-plain text because GitHub drops a job output that contains a masked value, and
-a multi-line JSON secret masks every brace. The job writes the record as
+`write-store-record: true`, the `record` job writes every target that reported
+its submission. Each target reports its name and its submission URL as job
+outputs right after `eas submit` (before the post-submit hook, whose failure
+does not un-ship a binary), so the report reaches the `record` job from any
+runner, including one that keeps artifacts in a local store. The result of the
+publish job proves nothing: GitHub reports a matrix as successful when a leg was
+cancelled before it got a runner. The run fails and names every target that
+reported no submission. The two values are separate plain-text outputs because
+GitHub drops an output that contains a masked value, and a multi-line JSON
+secret masks every brace. The job writes the record as
 `store-record-<app-dir scope>.json` (e.g. `store-record-apps-mobile.json`, or
 `store-record-root.json` for `.`; `store-record-<record-scope>.json` when
 `record-scope` is set) and uploads it to the release-tag's GitHub
