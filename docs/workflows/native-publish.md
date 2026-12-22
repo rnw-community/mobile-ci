@@ -345,7 +345,7 @@ a job output right after `eas submit` (before the post-submit hook, whose
 failure does not un-ship a binary), so the report reaches the `record` job from
 any runner, including one that keeps artifacts in a local store. The report is
 plain text because GitHub drops a job output that contains a masked value, and
-a multi-line JSON secret masks every brace. The record is
+a multi-line JSON secret masks every brace. The job writes the record as
 `store-record-<app-dir scope>.json` (e.g. `store-record-apps-mobile.json`, or
 `store-record-root.json` for `.`; `store-record-<record-scope>.json` when
 `record-scope` is set) and uploads it to the release-tag's GitHub
