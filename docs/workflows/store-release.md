@@ -155,7 +155,7 @@ jobs:
     release:
         permissions:
             contents: read
-        uses: rnw-community/mobile-ci/.github/workflows/store-release.yml@v4.20.0 # v4.20.0
+        uses: rnw-community/mobile-ci/.github/workflows/store-release.yml@v4.20.1 # v4.20.1
         with:
             platforms: ios,android
             ios-app-id: '1234567890'
@@ -188,7 +188,7 @@ jobs:
     release:
         permissions:
             contents: read
-        uses: rnw-community/mobile-ci/.github/workflows/store-release.yml@v4.20.0 # v4.20.0
+        uses: rnw-community/mobile-ci/.github/workflows/store-release.yml@v4.20.1 # v4.20.1
         with:
             platforms: ios,android
             dry-run: ${{ inputs.dry-run }}
