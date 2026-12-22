@@ -444,7 +444,6 @@ jobs:
         env:
             HAS_EAS_EXTRA_ENV: ${{ secrets.EAS_EXTRA_ENV != '' }}
         outputs:
-            targets: ${{ steps.resolved.outputs.targets }}
             ios-targets: ${{ steps.resolved.outputs.ios-targets }}
             android-targets: ${{ steps.resolved.outputs.android-targets }}
             has-ios: ${{ steps.targets.outputs.has-ios }}
@@ -2585,7 +2584,8 @@ jobs:
                   RECORD_ASSET: ${{ needs.plan.outputs.record-asset }}
                   IOS_SUBMITTED: ${{ toJSON(needs.ios-publish.outputs) }}
                   ANDROID_SUBMITTED: ${{ toJSON(needs.android-publish.outputs) }}
-                  TARGETS: ${{ needs.plan.outputs.targets }}
+                  IOS_TARGETS: ${{ needs.plan.outputs.ios-targets }}
+                  ANDROID_TARGETS: ${{ needs.plan.outputs.android-targets }}
                   FINGERPRINTS: ${{ needs.plan.outputs.fingerprints }}
                   COMMIT: ${{ github.sha }}
                   RUN_ID: ${{ github.run_id }}
@@ -2594,13 +2594,15 @@ jobs:
                   MARKETING_VERSION: ${{ needs.plan.outputs.marketing-version }}
               run: |
                   set -euo pipefail
-                  shipped="$(jq -c --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" --argjson fingerprints "${FINGERPRINTS:-null}" '
+                  shipped="$(jq -nc --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" \
+                    --argjson iosTargets "${IOS_TARGETS:-[]}" --argjson androidTargets "${ANDROID_TARGETS:-[]}" --argjson fingerprints "${FINGERPRINTS:-null}" '
                     ([$ios, $android | . as $outputs | range(16)
                       | {name: ($outputs["submitted-\(.)"] // ""), url: ($outputs["submission-url-\(.)"] // "")}
                       | select(.name != "") | {(.name): .url}] | add // {}) as $urls
+                    | $iosTargets + $androidTargets
                     | map($urls[.name] as $url | select($url != null)
                       | {(.name): {platform, buildProfile, submitProfile, fingerprint: $fingerprints[.name], submissionUrl: $url, submissionId: ($url | split("/") | last // "")}})
-                    | add // {}' <<< "${TARGETS:-[]}")"
+                    | add // {}')"
                   if [ "$shipped" = '{}' ]; then
                     echo "::warning::No target reported a successful submit, so release ${RELEASE_TAG} gets no store build record."
                     exit 0
@@ -2659,16 +2661,19 @@ jobs:
               env:
                   IOS_SUBMITTED: ${{ toJSON(needs.ios-publish.outputs) }}
                   ANDROID_SUBMITTED: ${{ toJSON(needs.android-publish.outputs) }}
-                  TARGETS: ${{ needs.plan.outputs.targets }}
+                  IOS_TARGETS: ${{ needs.plan.outputs.ios-targets }}
+                  ANDROID_TARGETS: ${{ needs.plan.outputs.android-targets }}
               run: |
                   set -euo pipefail
-                  submissions="$(jq -c --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" '
+                  submissions="$(jq -nc --argjson ios "${IOS_SUBMITTED:-null}" --argjson android "${ANDROID_SUBMITTED:-null}" \
+                    --argjson iosTargets "${IOS_TARGETS:-[]}" --argjson androidTargets "${ANDROID_TARGETS:-[]}" '
                     ([$ios, $android | . as $outputs | range(16)
                       | {name: ($outputs["submitted-\(.)"] // ""), url: ($outputs["submission-url-\(.)"] // "")}
                       | select(.name != "") | {(.name): .url}] | add // {}) as $urls
+                    | $iosTargets + $androidTargets
                     | map($urls[.name] as $url | select($url != null)
                       | {(.name): {platform, submissionUrl: $url, submissionId: ($url | split("/") | last // "")}})
-                    | add // {}' <<< "${TARGETS:-[]}")"
+                    | add // {}')"
                   echo "Submissions: $submissions"
                   echo "submissions=$submissions" >> "$GITHUB_OUTPUT"
 
@@ -2685,7 +2690,8 @@ jobs:
                   LINT_RESULT: ${{ needs.android-lint-gate.result }}
                   ANDROID_RESULT: ${{ needs.android-publish.result }}
                   RECORD_RESULT: ${{ needs.record.result }}
-                  TARGETS: ${{ needs.plan.outputs.targets }}
+                  IOS_TARGETS: ${{ needs.plan.outputs.ios-targets }}
+                  ANDROID_TARGETS: ${{ needs.plan.outputs.android-targets }}
                   SUBMISSIONS: ${{ steps.submissions.outputs.submissions }}
               run: |
                   set -euo pipefail
@@ -2719,9 +2725,10 @@ jobs:
                     fi
                   fi
 
-                  unsubmitted="$(jq -r --argjson submissions "$SUBMISSIONS" 'map(.name) - ($submissions | keys) | join(", ")' <<< "$TARGETS")"
-                  if [ -n "$unsubmitted" ]; then
-                    echo "::error::No submission was reported for ${unsubmitted}. A leg that never got a runner leaves its publish job successful, and a target name that contains a masked value is dropped."
+                  unsubmitted="$(jq -nr --argjson submissions "$SUBMISSIONS" --argjson iosTargets "${IOS_TARGETS:-[]}" --argjson androidTargets "${ANDROID_TARGETS:-[]}" \
+                    '($iosTargets + $androidTargets | map(.name)) - ($submissions | keys) | join(", ")')"
+                  if [ -n "$unsubmitted" ] || [ "$SUBMISSIONS" = '{}' ]; then
+                    echo "::error::No submission was reported for ${unsubmitted:-any target}. A leg that never got a runner leaves its publish job successful, and GitHub drops a job output that contains a masked value."
                     failed=1
                   fi
 

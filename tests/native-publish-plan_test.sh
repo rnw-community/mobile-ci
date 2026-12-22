@@ -684,7 +684,8 @@ run_record() {
     shift
     run_step "$workspace" GH_TOKEN=t REPOSITORY=owner/app RELEASE_TAG=v1.4.0 RECORD_ASSET=store-record-root.json \
         IOS_SUBMITTED='{}' ANDROID_SUBMITTED='{}' \
-        TARGETS='[{"name":"ios","platform":"ios","buildProfile":"production","submitProfile":"production"},{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production"}]' \
+        IOS_TARGETS='[{"name":"ios","platform":"ios","buildProfile":"production","submitProfile":"production"}]' \
+        ANDROID_TARGETS='[{"name":"android","platform":"android","buildProfile":"production","submitProfile":"production"}]' \
         FINGERPRINTS='{"ios":"i1","android":"a1"}' COMMIT=abc123 RUN_ID=4242 RUN_ATTEMPT=1 BUILD_NUMBER=29854170 \
         MARKETING_VERSION=1.4.0 "$@"
 }
@@ -745,6 +746,13 @@ run_record "$ws" ANDROID_SUBMITTED='{"submitted-3":"android"}'
 if assert_equals 0 "$STEP_STATUS" 'status' \
     && assert_equals 'android=a1' "$(jq -r '.targets | to_entries | map("\(.key)=\(.value.fingerprint)") | join(",")' "$ws/uploaded.json")" 'targets' \
     && assert_equals '' "$(jq -r '.targets.android.submissionUrl' "$ws/uploaded.json")" 'dropped URL'; then
+    pass_case
+fi
+
+case_start "record: a dropped target list of one platform does not lose the other's submission"
+ws="$(record_workspace)"
+run_record "$ws" IOS_SUBMITTED="$(submitted ios)" ANDROID_TARGETS=''
+if assert_equals 0 "$STEP_STATUS" 'status' && assert_equals 'ios' "$(jq -r '.targets | keys | join(",")' "$ws/uploaded.json")" 'targets'; then
     pass_case
 fi
 

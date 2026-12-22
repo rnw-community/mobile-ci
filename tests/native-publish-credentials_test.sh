@@ -189,11 +189,12 @@ for lane in 'ios-publish iOS ios' 'android-publish Android android'; do
     fi
 done
 
-TARGETS='[{"name":"brand-a-ios","platform":"ios"},{"name":"brand-b-ios","platform":"ios"},{"name":"brand-a-android","platform":"android"}]'
+IOS_TARGETS='[{"name":"brand-a-ios","platform":"ios"},{"name":"brand-b-ios","platform":"ios"}]'
+ANDROID_TARGETS='[{"name":"brand-a-android","platform":"android"}]'
 
 case_start 'status: every target that reported its submission, with or without a URL, is in the submissions output'
 workspace="$(new_workflow_workspace "$WORKFLOW_YML" status 'Collect the submissions')"
-run_step "$workspace" TARGETS="$TARGETS" ANDROID_SUBMITTED='{"submitted-0":"brand-a-android"}' \
+run_step "$workspace" IOS_TARGETS="$IOS_TARGETS" ANDROID_TARGETS="$ANDROID_TARGETS" ANDROID_SUBMITTED='{"submitted-0":"brand-a-android"}' \
     IOS_SUBMITTED="$(jq -nc --arg url "$SUBMISSION_URL" '{"submitted-0": "brand-a-ios", "submission-url-0": $url, "submitted-1": ""}')"
 submissions="$(step_output "$workspace" submissions)"
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
@@ -205,7 +206,7 @@ fi
 
 case_start 'status: no submitted target is an empty submissions object'
 workspace="$(new_workflow_workspace "$WORKFLOW_YML" status 'Collect the submissions')"
-run_step "$workspace" IOS_SUBMITTED='' ANDROID_SUBMITTED='' TARGETS=''
+run_step "$workspace" IOS_SUBMITTED='' ANDROID_SUBMITTED='' IOS_TARGETS='' ANDROID_TARGETS=''
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     && assert_equals '{}' "$(step_output "$workspace" submissions)" 'submissions'; then
     pass_case
@@ -214,13 +215,21 @@ fi
 run_report() {
     workspace="$(new_workflow_workspace "$WORKFLOW_YML" status Report)"
     run_step "$workspace" PLAN_RESULT=success DECISION=native HAS_IOS=true HAS_ANDROID=true RECORD=true LINT_GATE=false \
-        IOS_RESULT=success LINT_RESULT=skipped ANDROID_RESULT=success RECORD_RESULT=success TARGETS="$TARGETS" SUBMISSIONS="$1"
+        IOS_RESULT=success LINT_RESULT=skipped ANDROID_RESULT=success RECORD_RESULT=success \
+        IOS_TARGETS="$IOS_TARGETS" ANDROID_TARGETS="$ANDROID_TARGETS" SUBMISSIONS="$1" "${@:2}"
 }
 
 case_start 'status: a leg that never got a runner fails the run although its publish job reads as successful'
 run_report '{"brand-a-ios":{},"brand-a-android":{}}'
 if assert_equals 1 "$STEP_STATUS" 'status' \
     && assert_contains "$(cat "$workspace/log")" '::error::No submission was reported for brand-b-ios.' 'target named'; then
+    pass_case
+fi
+
+case_start 'status: a native run that published nothing fails even when its plan outputs were dropped'
+run_report '{}' HAS_IOS='' HAS_ANDROID='' RECORD='' IOS_RESULT=skipped ANDROID_RESULT=skipped RECORD_RESULT=skipped IOS_TARGETS='' ANDROID_TARGETS=''
+if assert_equals 1 "$STEP_STATUS" 'status' \
+    && assert_contains "$(cat "$workspace/log")" '::error::No submission was reported for any target.' 'reason'; then
     pass_case
 fi
 
@@ -288,7 +297,8 @@ for job, name in (('record', 'Write the store build record to the release'), ('s
     for key, source in (
         ('IOS_SUBMITTED', 'toJSON(needs.ios-publish.outputs)'),
         ('ANDROID_SUBMITTED', 'toJSON(needs.android-publish.outputs)'),
-        ('TARGETS', 'needs.plan.outputs.targets'),
+        ('IOS_TARGETS', 'needs.plan.outputs.ios-targets'),
+        ('ANDROID_TARGETS', 'needs.plan.outputs.android-targets'),
     ):
         if env.get(key) != f'${{{{ {source} }}}}':
             problems.append(f'{job}: {key} must read {source}')
