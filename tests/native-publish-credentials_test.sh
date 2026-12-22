@@ -304,6 +304,14 @@ for job, name in (('record', 'Write the store build record to the release'), ('s
             problems.append(f'{job}: {key} must read {source}')
     if any('download-artifact' in str(candidate.get('uses', '')) for candidate in jobs[job]['steps']):
         problems.append(f'{job}: markers must not travel as artifacts, a runner with a local artifact store hides them')
+report = step('status', 'Report').get('env', {})
+for key, source in (
+    ('SUBMISSIONS', 'steps.submissions.outputs.submissions'),
+    ('IOS_TARGETS', 'needs.plan.outputs.ios-targets'),
+    ('ANDROID_TARGETS', 'needs.plan.outputs.android-targets'),
+):
+    if report.get(key) != f'${{{{ {source} }}}}':
+        problems.append(f'status: Report must read {key} from {source}')
 if problems:
     sys.exit('\n'.join(problems))
 PYTHON
