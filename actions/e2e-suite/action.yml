@@ -1,7 +1,7 @@
 name: e2e-suite
 description: >-
     Runs a tester-army e2e suite against iOS simulators or Android emulators leased
-    from a simlock farm, as the e2e job of ios-maestro.yml and android-maestro.yml
+    from a simlock farm, as the e2e job of ios-e2e.yml and android-e2e.yml
     does: validates the call (mode validate), installs the e2e project and
     @mobile-ci/e2e-simlock, runs the suite and gates on its report (mode run), and
     releases the leases a killed run left behind (mode release).
@@ -13,18 +13,10 @@ inputs:
     platform:
         description: ios or android.
         required: true
-    test-framework:
-        description: The calling workflow's test-framework (validate).
-        required: false
-        default: e2e
-    driver:
-        description: The calling workflow's ios-driver or android-driver (validate).
-        required: false
-        default: ''
     abis:
         description: >-
-            Comma-separated ABIs the app is built for: ios-simulator-archs, or the
-            resolved android-abis; empty for every ABI the project declares (validate).
+            Comma-separated ABIs the Android app is built for: the resolved android-abis;
+            empty for every ABI the project declares (validate).
         required: false
         default: ''
     e2e-dir:
@@ -92,10 +84,6 @@ inputs:
         description: agent-device session name, unique per platform, run, attempt and target (run).
         required: false
         default: ''
-    shadow:
-        description: true when the suite runs as a non-gating shadow (run).
-        required: false
-        default: 'false'
     tolerated:
         description: true when the target tolerates test failures (run).
         required: false
@@ -117,8 +105,6 @@ runs:
           shell: bash
           env:
               PLATFORM: ${{ inputs.platform }}
-              TEST_FRAMEWORK: ${{ inputs.test-framework }}
-              DRIVER: ${{ inputs.driver }}
               ABIS: ${{ inputs.abis }}
               E2E_DIR: ${{ inputs.e2e-dir }}
               E2E_WORKERS: ${{ inputs.workers }}
@@ -128,35 +114,26 @@ runs:
           run: |
               set -euo pipefail
               case "$PLATFORM" in
-                ios) farm_abi=arm64 devices=simulators abis_input=ios-simulator-archs local_driver=local driver_input=ios-driver ;;
-                android) farm_abi=arm64-v8a devices=emulators abis_input=android-abis local_driver=avd driver_input=android-driver ;;
+                ios | android) ;;
                 *)
                   echo "::error::e2e-suite platform must be 'ios' or 'android'; got '$PLATFORM'."
                   exit 1
                   ;;
               esac
-              case "$TEST_FRAMEWORK" in
-                maestro) exit 0 ;;
-                e2e | both) ;;
-                *)
-                  echo "::error::test-framework must be 'maestro', 'e2e' or 'both'; got '$TEST_FRAMEWORK'."
-                  exit 1
-                  ;;
-              esac
               fail=0
               if [ -z "$E2E_DIR" ]; then
-                echo "::error::test-framework '$TEST_FRAMEWORK' needs e2e-dir: the directory of the e2e project."
+                echo "::error::An e2e call needs e2e-dir: the directory of the e2e project."
                 fail=1
               fi
               case "$SIMLOCK_URL" in
                 http://* | https://*) ;;
                 *)
-                  echo "::error::test-framework '$TEST_FRAMEWORK' needs simlock-url, an http(s) URL of the simlock gateway or worker; got '$SIMLOCK_URL'."
+                  echo "::error::An e2e call needs simlock-url, an http(s) URL of the simlock gateway or worker; got '$SIMLOCK_URL'."
                   fail=1
                   ;;
               esac
               if [ "$HAS_SIMLOCK_TOKEN" != true ]; then
-                echo "::error::test-framework '$TEST_FRAMEWORK' needs the simlock-token secret: pass it by name from the calling workflow."
+                echo "::error::An e2e call needs the simlock-token secret: pass it by name from the calling workflow."
                 fail=1
               fi
               for pair in "e2e-workers=$E2E_WORKERS" "e2e-retries=$E2E_RETRIES"; do
@@ -177,16 +154,12 @@ runs:
                   ;;
               esac
               case ",$ABIS," in
-                ,, | *",$farm_abi,"*) ;;
+                ,, | *,arm64-v8a,*) ;;
                 *)
-                  echo "::error::test-framework '$TEST_FRAMEWORK' runs the app on the farm's $farm_abi $devices; $abis_input '$ABIS' builds no $farm_abi."
+                  echo "::error::An e2e call runs the app on the farm's arm64-v8a emulators; android-abis '$ABIS' builds no arm64-v8a."
                   fail=1
                   ;;
               esac
-              if [ "$TEST_FRAMEWORK" = e2e ] && [ "$DRIVER" != "$local_driver" ]; then
-                echo "::error::test-framework 'e2e' brings its own devices; $driver_input '$DRIVER' applies only to the Maestro suite."
-                fail=1
-              fi
               exit "$fail"
 
         - name: Install the e2e project
@@ -199,7 +172,7 @@ runs:
 
         - name: Install @mobile-ci/e2e-simlock
           if: inputs.mode == 'run'
-          uses: rnw-community/mobile-ci/actions/e2e-simlock-install@v4.20.1 # v4.20.1
+          uses: rnw-community/mobile-ci/actions/e2e-simlock-install@v5.0.0 # v5.0.0
           with:
               e2e-dir: ${{ inputs.e2e-dir }}
 
@@ -221,7 +194,6 @@ runs:
               E2E_RETRIES: ${{ inputs.retries }}
               E2E_SESSION: ${{ inputs.session }}
               E2E_TELEMETRY_DISABLED: '1'
-              E2E_SHADOW: ${{ inputs.shadow }}
               E2E_TOLERATED: ${{ inputs.tolerated }}
               TEST_TARGETS: ${{ inputs.targets }}
               SIMLOCK_URL: ${{ inputs.simlock-url }}
@@ -329,13 +301,12 @@ runs:
                   fi
                 fi
                 if [ "$polls" -eq 0 ] || [ -n "$out_of_time" ]; then
-                  if [ "$E2E_SHADOW" = true ]; then level=warning; else level=error; fi
                   if [ -n "$out_of_time" ]; then
-                    echo "::$level::Infrastructure failure: the farm had ${free:-no reported} free $E2E_PLATFORM devices, fewer than the $floor this run needs, and the job's $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout left no time to keep waiting."
+                    echo "::error::Infrastructure failure: the farm had ${free:-no reported} free $E2E_PLATFORM devices, fewer than the $floor this run needs, and the job's $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout left no time to keep waiting."
                   elif [ -z "$free" ]; then
-                    echo "::$level::Infrastructure failure: the farm stopped reporting its free $E2E_PLATFORM capacity while this run waited for $floor devices."
+                    echo "::error::Infrastructure failure: the farm stopped reporting its free $E2E_PLATFORM capacity while this run waited for $floor devices."
                   else
-                    echo "::$level::Infrastructure failure: the farm still had $free free $E2E_PLATFORM devices after $E2E_CAPACITY_WAIT_MINUTES minutes, fewer than the $floor this run needs to finish within the job limit."
+                    echo "::error::Infrastructure failure: the farm still had $free free $E2E_PLATFORM devices after $E2E_CAPACITY_WAIT_MINUTES minutes, fewer than the $floor this run needs to finish within the job limit."
                   fi
                   exit 1
                 fi
@@ -354,8 +325,7 @@ runs:
               if [ "$limit" -gt 0 ]; then
                 remaining=$(( deadline - $(date +%s) ))
                 if [ "$remaining" -lt 1 ]; then
-                  if [ "$E2E_SHADOW" = true ]; then level=warning; else level=error; fi
-                  echo "::$level::Infrastructure failure: the job had already run $limit minutes since $since, 5 minutes before its $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout, so the e2e suite was not started."
+                  echo "::error::Infrastructure failure: the job had already run $limit minutes since $since, 5 minutes before its $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout, so the e2e suite was not started."
                   exit 1
                 fi
                 timeout -s INT -k 120 "$remaining" bash -c "$E2E_COMMAND" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
@@ -382,12 +352,11 @@ runs:
               infrastructure=''
               if [ -n "$setup" ]; then
                 if [ "$status" = 0 ]; then status=1; fi
-                if [ "$E2E_SHADOW" = true ]; then level=warning; else level=error; fi
                 case "$setup" in
                   simlockDevices:*) setup="the e2e project's setup, not the farm, stopped the run before any test: ${setup:0:700}" ;;
                   *) setup="this runner's agent-device and the farm's do not speak the same RPC protocol, so no test could start; a retry cannot change that: ${setup:0:700}" ;;
                 esac
-                echo "::$level::Setup failure: $setup"
+                echo "::error::Setup failure: $setup"
                 { [ -f .e2e/summary.md ] || printf '### E2E suite (%s)\n' "$E2E_TARGET"; printf '\n\n**Setup failure:**\n\n~~~text\n%s\n~~~\n' "$setup"; } >> "$GITHUB_STEP_SUMMARY"
               elif [ ! -f .e2e/report.json ]; then
                 infrastructure="the e2e command exited $status but wrote no report (.e2e/report.json), so there is no evidence any test ran."
@@ -415,14 +384,11 @@ runs:
               fi
               if [ -n "$infrastructure" ]; then
                 if [ "$status" = 0 ]; then status=1; fi
-                if [ "$E2E_SHADOW" = true ]; then level=warning; else level=error; fi
                 infrastructure="$infrastructure${run_said:+ The run said: ${run_said:0:500}}"
-                echo "::$level::Infrastructure failure: $infrastructure"
+                echo "::error::Infrastructure failure: $infrastructure"
                 { [ -f .e2e/summary.md ] || printf '### E2E suite (%s)\n' "$E2E_TARGET"; printf '\n\n**Infrastructure failure:**\n\n~~~text\n%s\n~~~\n' "$infrastructure"; } >> "$GITHUB_STEP_SUMMARY"
               fi
-              if [ "$status" != 0 ] && [ "$E2E_SHADOW" = true ]; then
-                echo "::warning::E2E shadow suite failed (exit $status); it does not gate this run (test-framework both, e2e-required false)."
-              elif [ "$status" != 0 ] && [ "${E2E_TOLERATED:-false}" = true ] && [ -z "$infrastructure" ] && [ -z "$setup" ]; then
+              if [ "$status" != 0 ] && [ "${E2E_TOLERATED:-false}" = true ] && [ -z "$infrastructure" ] && [ -z "$setup" ]; then
                 echo "::warning::E2E suite failed (exit $status) for a target with tolerateTestFailures; it does not gate this run."
                 status=0
               fi

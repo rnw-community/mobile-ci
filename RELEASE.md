@@ -16,7 +16,7 @@ being cut) that consumers pin to in practice. **No
    `@vX.Y.Z` — the tag you are about to cut — with a trailing `# vX.Y.Z`
    comment. Self-references live in **both** `.github/workflows/*.yml`
    (reusable workflow → action) and `actions/*/action.yml` (action → action,
-   e.g. `run-maestro-android-redroid` → `redroid-container`); a bump loop
+   e.g. `expo-native-key` → `native-fingerprint`); a bump loop
    that misses the `actions/` half ships a release whose composite actions
    still call the *previous* release's code. For example, releasing `v1.3.1`
    after `v1.3.0`:
@@ -32,7 +32,7 @@ being cut) that consumers pin to in practice. **No
      perl -pi -e 's{(rnw-community/mobile-ci/(?:actions/[a-z0-9-]+|\.github/workflows/[a-z0-9-]+\.yml))\@v1\.3\.0(?:\s*#\s*v1\.3\.0)?}{$1\@v1.3.1 # v1.3.1}' "$f"
    done < <(grep -rl 'rnw-community/mobile-ci/' \
      --include='*.yml' .github/workflows actions \
-     | grep -v '^\.github/workflows/self-test\.yml$')
+     | grep -v -e '^\.github/workflows/self-test\.yml$' -e '^\.github/workflows/release\.yml$')
    ```
 
    Then confirm nothing was left behind — this must print nothing:
@@ -63,6 +63,10 @@ being cut) that consumers pin to in practice. **No
    [Self-references](#self-references) below for why the tag can be named in
    advance). Do not tag a commit whose self-references still point at the
    previous release.
+
+   Title the PR `release: vX.Y.Z — <summary>`. The squash commit takes that
+   title, and `self-test` recognises a release only by its `release: vX.Y.Z`
+   start; with any other title it waits for a tag that nothing will create.
 
 2. **Verify `self-test` is green** on the commit you intend to tag —
    `actionlint`, `zizmor`, and `dry-lint-local-refs` all passing on `main` at
@@ -119,18 +123,17 @@ being cut) that consumers pin to in practice. **No
 
 7. **Verify release self-consistency**: every self-reference-bearing file in
    the tagged commit must point at that same tag — the reusable workflows
-   (`ios-maestro.yml`, `android-maestro.yml`, `seed-native-cache.yml`,
+   (`ios-e2e.yml`, `android-e2e.yml`, `seed-native-cache.yml`,
    `store-screenshots.yml`, `expo-base-plan.yml`, `swift-ios.yml`,
    `expo-ota-preview.yml`, `expo-fingerprint-guard.yml`,
-   `assert-distinct-fingerprints.yml`, `store-release.yml`, and `native-publish.yml` /
+   `assert-distinct-fingerprints.yml`, `eas-channel-cleanup-reusable.yml`, `store-release.yml`, and `native-publish.yml` /
    `native-dev-release.yml` through `apply-secret-env`) **and** the
    composite actions that
-   call sibling actions (`run-maestro-android-redroid/action.yml` →
-   `redroid-container`, `run-maestro-android/action.yml` →
-   `android-emulator`, `expo-native-key/action.yml` → `native-fingerprint`,
+   call sibling actions (`expo-native-key/action.yml` → `native-fingerprint`,
    `eas-update/action.yml` → `apply-secret-env` / `eas-profile-env`,
    `eas-channel-fingerprint/action.yml` → `eas-profile-env` /
-   `ota-runtime-version`, `ota-runtime-version/action.yml` → `eas-profile-env`).
+   `ota-runtime-version`, `ota-runtime-version/action.yml` → `eas-profile-env`,
+   `e2e-suite/action.yml` → `e2e-simlock-install`).
    The reusable-workflow self-references (four workflows →
    `expo-base-plan.yml`) are checked by the same loop. Fail
    closed: any reference whose tag or trailing comment does not match the
@@ -140,8 +143,8 @@ being cut) that consumers pin to in practice. **No
    tag=v1.2.3
    tag_re=$(printf '%s' "$tag" | sed 's/[.[\*^$]/\\&/g')
    check_status=0
-   for path in .github/workflows/ios-maestro.yml \
-               .github/workflows/android-maestro.yml \
+   for path in .github/workflows/ios-e2e.yml \
+               .github/workflows/android-e2e.yml \
                .github/workflows/seed-native-cache.yml \
                .github/workflows/store-screenshots.yml \
                .github/workflows/expo-base-plan.yml \
@@ -151,13 +154,13 @@ being cut) that consumers pin to in practice. **No
                .github/workflows/assert-distinct-fingerprints.yml \
                .github/workflows/native-publish.yml \
                .github/workflows/native-dev-release.yml \
+               .github/workflows/eas-channel-cleanup-reusable.yml \
                .github/workflows/store-release.yml \
                actions/expo-native-key/action.yml \
                actions/eas-update/action.yml \
                actions/eas-channel-fingerprint/action.yml \
                actions/ota-runtime-version/action.yml \
-               actions/run-maestro-android-redroid/action.yml \
-               actions/run-maestro-android/action.yml; do
+               actions/e2e-suite/action.yml; do
      content="$(gh api "repos/rnw-community/mobile-ci/contents/${path}?ref=${tag}" \
        --jq '.content' | base64 -d)"
      if ! printf '%s\n' "$content" | grep -q 'uses: rnw-community/mobile-ci/'; then
@@ -183,12 +186,12 @@ being cut) that consumers pin to in practice. **No
    The path list is the fail-closed part: a file that gained a
    self-reference but was never added there would be silently unchecked.
    Refresh it from the working tree before running the loop, using the same
-   `grep -rl` (minus `self-test.yml`) as step 1:
+   `grep -rl` as step 1:
 
    ```bash
    grep -rl 'uses: rnw-community/mobile-ci/' --include='*.yml' \
      .github/workflows actions \
-     | grep -v '^\.github/workflows/self-test\.yml$'
+     | grep -v -e '^\.github/workflows/self-test\.yml$' -e '^\.github/workflows/release\.yml$'
    ```
 
 8. **Smoke-check one consumer pipeline** against the new tag before calling
@@ -196,7 +199,7 @@ being cut) that consumers pin to in practice. **No
    branch of one) at the new floating major tag (or the exact `@v1.2.3`) and
    confirm its next run is green. A green `self-test` on this repo proves the schemas are
    internally consistent; it does not prove a real consumer's `targets`/
-   `flows-dir`/secrets wiring still resolves against the new tag.
+   `e2e-dir`/secrets wiring still resolves against the new tag.
 
 ## Breaking vs. non-breaking
 

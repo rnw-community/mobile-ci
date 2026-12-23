@@ -17,7 +17,7 @@ skipped.
 
 Every reusable workflow that runs the consumer's `install-command` wraps it this
 way when you set its `install-cache-paths` and `install-cache-key` inputs:
-`android-maestro`, `ios-maestro`, `expo-base-plan`, `seed-native-cache`,
+`android-e2e`, `ios-e2e`, `expo-base-plan`, `seed-native-cache`,
 `store-screenshots`, `native-publish`, `native-dev-release`,
 `expo-ota-preview`, `expo-fingerprint-guard` (the head tree),
 `assert-distinct-fingerprints` and `eas-channel-cleanup-reusable`. The e2e
@@ -103,16 +103,19 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-maestro.yml@v4.20.1 # v4.20.1
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.0 # v5.0.0
         with:
             targets: >-
                 [{"name":"app","appDir":"packages/app","workspace":"App.xcworkspace","scheme":"App","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]
-            flows-dir: packages/app/e2e/flows
+            e2e-dir: packages/app/e2e
+            simlock-url: https://simlock.example.com
             install-command: pnpm install --frozen-lockfile
             install-cache-paths: |
                 node_modules/.pnpm/llama.rn@*/node_modules/llama.rn/android/src/main/jniLibs
                 node_modules/.pnpm/llama.rn@*/node_modules/llama.rn/ios/rnllama.xcframework
             install-cache-key: llama.rn-0.13.0-rc.7
+        secrets:
+            simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
 ```
 
 Composing the action yourself:
@@ -120,7 +123,7 @@ Composing the action yourself:
 ```yaml
 - name: Restore install cache
   id: install-cache
-  uses: rnw-community/mobile-ci/actions/install-cache@v4.20.1 # v4.20.1
+  uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
   with:
       paths: |
           node_modules/.pnpm/llama.rn@*/node_modules/llama.rn/android/src/main/jniLibs
