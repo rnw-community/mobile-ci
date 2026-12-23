@@ -177,7 +177,8 @@ To move a caller to `@v5.0.0`:
    Delete `test-framework`, `capture-mode`, `capture-runner-labels`, `screenshots-dir`,
    `scenes-*-pattern`, `launch-settle-seconds`, `deeplink-confirm-*`, `maestro-*`,
    `simslim-*` and `simulator-*`, in the config file too, where an unknown key fails
-   closed. Pass `e2e-dir`, `simlock-url` and `simlock-token`. An iOS `landscape` entry, a `flow` scene, a
+   closed. Pass `e2e-dir`, `simlock-url` and `simlock-token`,
+   and rename the `maestro-secrets-env` secret here too. An iOS `landscape` entry, a `flow` scene, a
    `{"id", "env"}` locale object and a `seed-command` with iOS entries now fail closed,
    as do iOS and Android entries in one call. For Android farm captures replace
    `test-framework: e2e` with `android-driver: simlock`. Direct Android captures

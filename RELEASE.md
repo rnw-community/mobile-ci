@@ -132,7 +132,8 @@ being cut) that consumers pin to in practice. **No
    call sibling actions (`expo-native-key/action.yml` → `native-fingerprint`,
    `eas-update/action.yml` → `apply-secret-env` / `eas-profile-env`,
    `eas-channel-fingerprint/action.yml` → `eas-profile-env` /
-   `ota-runtime-version`, `ota-runtime-version/action.yml` → `eas-profile-env`).
+   `ota-runtime-version`, `ota-runtime-version/action.yml` → `eas-profile-env`,
+   `e2e-suite/action.yml` → `e2e-simlock-install`).
    The reusable-workflow self-references (four workflows →
    `expo-base-plan.yml`) are checked by the same loop. Fail
    closed: any reference whose tag or trailing comment does not match the
@@ -158,7 +159,8 @@ being cut) that consumers pin to in practice. **No
                actions/expo-native-key/action.yml \
                actions/eas-update/action.yml \
                actions/eas-channel-fingerprint/action.yml \
-               actions/ota-runtime-version/action.yml; do
+               actions/ota-runtime-version/action.yml \
+               actions/e2e-suite/action.yml; do
      content="$(gh api "repos/rnw-community/mobile-ci/contents/${path}?ref=${tag}" \
        --jq '.content' | base64 -d)"
      if ! printf '%s\n' "$content" | grep -q 'uses: rnw-community/mobile-ci/'; then
