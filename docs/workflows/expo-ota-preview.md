@@ -287,7 +287,7 @@ jobs:
         permissions:
             contents: write
             pull-requests: write
-        uses: rnw-community/mobile-ci/.github/workflows/expo-ota-preview.yml@v5.0.0 # v5.0.0
+        uses: rnw-community/mobile-ci/.github/workflows/expo-ota-preview.yml@v5.0.1 # v5.0.1
         with:
             app-dir: packages/app
             scheme: budgie
@@ -312,7 +312,7 @@ jobs:
         permissions:
             contents: write
             pull-requests: write
-        uses: rnw-community/mobile-ci/.github/workflows/expo-ota-preview.yml@v5.0.0 # v5.0.0
+        uses: rnw-community/mobile-ci/.github/workflows/expo-ota-preview.yml@v5.0.1 # v5.0.1
         with:
             app-dir: apps/mobile
             scheme: myapp

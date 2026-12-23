@@ -61,7 +61,7 @@ Play App Signing" permission (or "Release apps to testing tracks" when
       printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/google-service-account.json"
       chmod 600 "$RUNNER_TEMP/google-service-account.json"
 
-- uses: rnw-community/mobile-ci/actions/play-store-release@v5.0.0 # v5.0.0
+- uses: rnw-community/mobile-ci/actions/play-store-release@v5.0.1 # v5.0.1
   with:
       package-name: com.example.app
       rollout: '0.2'
