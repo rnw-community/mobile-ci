@@ -2,7 +2,7 @@ name: rerun-infra-failures
 description: >-
   Re-runs a failed workflow run's failed jobs, or the whole run, once when
   every failure is infrastructure (lost runner, exec format error, job not acquired, shutdown
-  signal, disk full, network, timeout, missing command), classified from the
+  signal, disk full, network, timeout, missing command, artifact service 5xx), classified from the
   jobs' annotations with the same rules as scripts/ci-metrics.py. A test
   failure anywhere in the run means nothing is re-run. A run a job timeout left
   cancelled counts; one a user or concurrency cancelled does not. Call it from

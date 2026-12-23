@@ -16,7 +16,9 @@ action does the rest in three modes.
   `command` with the suite's environment.
   - It lowers `workers` to the farm's free devices of the platform (`GET
     /v1/status`, `capacity.<platform>`, capped by the farm-wide
-    `capacity.global` slots when the farm reports them), split across `targets`. Fewer free
+    `capacity.global` slots when the farm reports them), split across `targets`;
+    while any device is free, a target's share is at least one, and suites that
+    start together queue for it at the farm. Fewer free
     devices than half of what an idle farm would give the run (its `limit`,
     capped the same way, split across `targets`, up to `workers`) would not finish within the job
     limit, so the run polls every 30 seconds for up to `capacity-wait-minutes`

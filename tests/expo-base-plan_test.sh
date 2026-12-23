@@ -242,6 +242,94 @@ else
     pass_case
 fi
 
+case_start 'a failed repack SDK download is cleared and set up once more with the same packages (#380)'
+problem="$(PLAN_WORKFLOW="$PLAN_WORKFLOW" python3 - <<'PYTHON'
+import os
+import yaml
+
+steps = yaml.safe_load(open(os.environ['PLAN_WORKFLOW'], encoding='utf-8'))['jobs']['plan']['steps']
+names = [step.get('name') for step in steps]
+by_name = dict(zip(names, steps))
+first = by_name['Set up Android SDK for the repack']
+clear = by_name.get('Clear the failed Android SDK download')
+retry = by_name.get('Set up Android SDK for the repack, second attempt')
+if not first.get('continue-on-error') or first.get('id') != 'sdk-setup':
+    print('the first SDK setup fails the job instead of letting a second attempt run')
+elif clear is None or retry is None:
+    print('there is no clear-and-retry after a failed SDK setup')
+elif not names.index('Set up Android SDK for the repack') < names.index('Clear the failed Android SDK download') < names.index('Set up Android SDK for the repack, second attempt'):
+    print('the clear and the second attempt do not follow the first setup in order')
+elif any(step.get('if') != "steps.sdk-setup.outcome == 'failure'" for step in (clear, retry)):
+    print('the clear or the second attempt does not run exactly when the first setup failed')
+elif retry.get('continue-on-error') or retry.get('uses') != first.get('uses') or retry.get('with') != first.get('with') or retry.get('env') != first.get('env'):
+    print('the second attempt is not the same setup, or it does not fail closed')
+PYTHON
+)"
+if [ -n "$problem" ]; then
+    fail_case "$problem"
+else
+    pass_case
+fi
+
+clear_workspace() {
+    workspace="$(new_workflow_workspace "$PLAN_WORKFLOW" plan 'Clear the failed Android SDK download')"
+    sdk="$workspace/sdk"
+    mkdir -p "$sdk/.temp" "$sdk/.downloadIntermediates" "$sdk/build-tools/34.0.0" "$sdk/cmdline-tools/16.0/bin" "$sdk/licenses"
+    touch "$sdk/build-tools/34.0.0/package.xml"
+}
+
+case_start 'clearing a failed SDK download removes the download staging and the half-installed packages, nothing else'
+clear_workspace
+mkdir -p "$sdk/build-tools/35.0.0" "$sdk/platform-tools"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=35.0.0
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))"; then
+    left=''
+    for path in .temp .downloadIntermediates build-tools/35.0.0 platform-tools; do
+        [ ! -e "$sdk/$path" ] || left="$left $path"
+    done
+    for path in build-tools/34.0.0/package.xml cmdline-tools/16.0/bin licenses; do
+        [ -e "$sdk/$path" ] || left="$left lost:$path"
+    done
+    assert_equals '' "$left" 'paths left behind or lost' && pass_case
+fi
+
+case_start 'clearing a failed SDK download keeps packages that finished installing'
+clear_workspace
+mkdir -p "$sdk/build-tools/35.0.0" "$sdk/platform-tools"
+touch "$sdk/build-tools/35.0.0/package.xml" "$sdk/platform-tools/package.xml"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=35.0.0
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
+    && assert_equals 'yes yes' "$([ -e "$sdk/build-tools/35.0.0/package.xml" ] && echo yes) $([ -e "$sdk/platform-tools/package.xml" ] && echo yes)" 'installed packages kept'; then
+    pass_case
+fi
+
+case_start 'clearing a failed SDK download keeps a provisioned package that has source.properties but no package.xml'
+clear_workspace
+mkdir -p "$sdk/platform-tools"
+touch "$sdk/platform-tools/source.properties" "$sdk/platform-tools/adb"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=35.0.0
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
+    && assert_equals 'yes' "$([ -e "$sdk/platform-tools/adb" ] && echo yes)" 'provisioned platform-tools kept'; then
+    pass_case
+fi
+
+case_start 'clearing with no build-tools version fails closed and deletes nothing'
+clear_workspace
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=
+if assert_equals 1 "$STEP_STATUS" status \
+    && assert_equals 'yes yes' "$([ -e "$sdk/build-tools/34.0.0/package.xml" ] && echo yes) $([ -d "$sdk/.temp" ] && echo yes)" 'SDK untouched'; then
+    pass_case
+fi
+
+case_start 'clearing with a build-tools version that is not a plain version fails closed and deletes nothing'
+clear_workspace
+mkdir -p "$sdk/platform-tools"
+run_step "$workspace" SDK_ROOT="$sdk" BUILD_TOOLS_VERSION=../licenses
+if assert_equals 1 "$STEP_STATUS" status \
+    && assert_equals 'yes yes yes' "$([ -d "$sdk/licenses" ] && echo yes) $([ -d "$sdk/.temp" ] && echo yes) $([ -d "$sdk/platform-tools" ] && echo yes)" 'SDK untouched'; then
+    pass_case
+fi
+
 case_start 'every job that publishes a base serializes on its native key, and only when it publishes (#162)'
 problem="$(REPO_ROOT="$REPO_ROOT" python3 - <<'PYTHON'
 import os

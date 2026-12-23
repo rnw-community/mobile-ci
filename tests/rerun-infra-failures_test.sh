@@ -68,6 +68,66 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
     pass_case
 fi
 
+case_start 'an artifact upload the artifact service refused with a 5xx is infra, even after the tests passed (#390)'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to CreateArtifact: Failed to make request after 5 attempts: Failed request: (503) Service Unavailable: artifact service: Service Unavailable"
+classify
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
+    && assert_equals rerun "$(step_output "$workspace" decision)" decision \
+    && assert_equals 'POST /repos/o/r/actions/runs/7/rerun-failed-jobs' "$(posts)" 'rerun request'; then
+    pass_case
+fi
+
+case_start 'a failed suite whose report upload also hit a 5xx is still a test failure'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Process completed with exit code 1.^^Failed to CreateArtifact: Failed to make request after 5 attempts: Failed request: (503) Service Unavailable"
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then
+    pass_case
+fi
+
+case_start 'an artifact outage that words itself as a network error does not excuse a failed suite either'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Process completed with exit code 1.^^Failed to CreateArtifact: Failed to make request after 5 attempts: Failed request: (504) Gateway Timeout: upstream connection timed out"
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
+case_start 'a named infrastructure failure whose report upload also hit a 5xx stays infra'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Process completed with exit code 1.^^Infrastructure failure: the farm still had 0 free android devices^^Failed to CreateArtifact: Failed to make request after 5 attempts: Failed request: (503) Service Unavailable"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
+case_start 'an artifact download the artifact service refused with a 5xx is infra'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to ListArtifacts: Failed to make request after 5 attempts: Failed request: (503) Service Unavailable"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
+case_start 'an artifact upload refused with a 4xx is a failure of the run itself, never retried'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to CreateArtifact: Received non-retryable error: Failed request: (409) Conflict: an artifact with this name already exists on the workflow run"
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision \
+    && assert_equals '' "$(posts)" 'rerun request'; then
+    pass_case
+fi
+
+case_start 'a 4xx artifact failure whose description quotes a 5xx is still not infra'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to CreateArtifact: Received non-retryable error: Failed request: (409) Conflict: artifact build (503) already exists"
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
+case_start 'a FinalizeArtifact the service throttled with a 429 is infra'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Failed to FinalizeArtifact: Failed to make request after 5 attempts: Failed request: (429) Too Many Requests"
+classify
+if assert_equals rerun "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
 case_start 'a test failure anywhere in the run means nothing is re-run'
 scenario "$FAILED" "1|E2E suite (a)|failure|$LOST
 2|E2E suite (b)|failure|Assertion is false: \"Home\" is visible"

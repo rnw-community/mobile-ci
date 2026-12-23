@@ -766,7 +766,40 @@ jobs:
                   echo "Using the Android SDK restored from the cache into $SDK_ROOT; sdkmanager is not run and nothing is downloaded."
 
             - name: Set up Android SDK for the repack
+              id: sdk-setup
               if: inputs.repack && inputs.platform == 'android' && steps.base.outputs.found == 'true' && steps.sdk-baked.outputs.ready != 'true' && steps.sdk-cached.outputs.ready != 'true'
+              continue-on-error: true
+              uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+              env:
+                  ANDROID_SDK_ROOT: ${{ steps.sdk-cache.outputs.root }}
+              with:
+                  cmdline-tools-version: ${{ inputs.cmdline-tools-version }}
+                  packages: platform-tools build-tools;${{ inputs.android-build-tools-version }}
+
+            - name: Clear the failed Android SDK download
+              if: steps.sdk-setup.outcome == 'failure'
+              shell: bash
+              env:
+                  SDK_ROOT: ${{ steps.sdk-cache.outputs.root }}
+                  BUILD_TOOLS_VERSION: ${{ inputs.android-build-tools-version }}
+              run: |
+                  set -euo pipefail
+                  case "$BUILD_TOOLS_VERSION" in
+                    '' | *[!0-9A-Za-z.-]* | .*)
+                      echo "::error::android-build-tools-version '$BUILD_TOOLS_VERSION' is not a plain version; not deleting anything under $SDK_ROOT."
+                      exit 1
+                      ;;
+                  esac
+                  echo "::warning::Setting up the Android SDK in $SDK_ROOT failed; clearing its download staging and any half-installed package, then trying once more."
+                  rm -rf "${SDK_ROOT:?}/.temp" "${SDK_ROOT:?}/.downloadIntermediates"
+                  for package in "build-tools/$BUILD_TOOLS_VERSION" platform-tools; do
+                    if [ ! -f "$SDK_ROOT/$package/package.xml" ] && [ ! -f "$SDK_ROOT/$package/source.properties" ]; then
+                      rm -rf "${SDK_ROOT:?}/$package"
+                    fi
+                  done
+
+            - name: Set up Android SDK for the repack, second attempt
+              if: steps.sdk-setup.outcome == 'failure'
               uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
               env:
                   ANDROID_SDK_ROOT: ${{ steps.sdk-cache.outputs.root }}

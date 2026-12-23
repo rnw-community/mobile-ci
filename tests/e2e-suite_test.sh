@@ -352,6 +352,39 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     pass_case
 fi
 
+SIX_TARGETS='[{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"},{"name":"e"},{"name":"f"}]'
+case_start 'fewer free devices than targets start one worker each instead of counting as none (#398)'
+BUSY_TARGETS="$SIX_TARGETS" busy 1 10 '{"capacity":{"ios":{"limit":8,"used":7,"warm":4}}}'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 1 "$(cat "$dir/work/workers")" 'workers' \
+    && assert_equals 0 "$(capacity_polls)" 'capacity polls'; then
+    pass_case
+fi
+
+case_start 'no free device still waits and then fails as infrastructure, however many targets split the farm (#398)'
+BUSY_TARGETS="$SIX_TARGETS" busy 1 1 '{"capacity":{"ios":{"limit":8,"used":8}}}'
+if assert_equals 1 "$STEP_STATUS" 'status' \
+    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite ran' \
+    && assert_equals 2 "$(capacity_polls)" 'capacity polls' \
+    && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the farm still had 0 free ios devices after 1 minutes, fewer than the 1 this run needs' 'error'; then
+    pass_case
+fi
+
+case_start 'a full farm with fewer devices than targets waits too, instead of starting every target (#398)'
+BUSY_TARGETS="$SIX_TARGETS" busy 1 1 '{"capacity":{"ios":{"limit":2,"used":2}}}'
+if assert_equals 1 "$STEP_STATUS" 'status' \
+    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite ran' \
+    && assert_equals 2 "$(capacity_polls)" 'capacity polls'; then
+    pass_case
+fi
+
+case_start 'two targets still get four workers each from eight free devices (#398)'
+BUSY_TARGETS='[{"name":"a"},{"name":"b"}]' busy 4 10 '{"capacity":{"ios":{"limit":8,"used":0}}}'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals 4 "$(cat "$dir/work/workers")" 'workers'; then
+    pass_case
+fi
+
 case_start 'a farm that stays busy fails as infrastructure without starting the suite, and clears a stale report'
 busy 3 1 '{"capacity":{"ios":{"limit":2,"used":2}}}'
 if assert_equals 1 "$STEP_STATUS" 'status' \
