@@ -104,14 +104,6 @@ assert_equals 0 "$STEP_STATUS" 'exit status' \
     && assert_contains "$log" '::add-mask::-----END KEY-----' 'last line mask' \
     && pass_case
 
-case_start 'a multi-line value is refused where values must fit on one line'
-dir="$(new_workspace "$ACTION" "$STEP")"
-apply "$dir" $'PEM<<END\nline\nEND' ALLOW_MULTILINE=false
-assert_equals 1 "$STEP_STATUS" 'exit status' \
-    && assert_contains "$(cat "$dir/log")" 'multi-line value' 'error' \
-    && assert_equals '' "$(cat "$dir/env")" 'GITHUB_ENV file' \
-    && pass_case
-
 case_start 'an unclosed multi-line value fails closed'
 dir="$(new_workspace "$ACTION" "$STEP")"
 apply "$dir" $'PEM<<END\nline'
@@ -177,19 +169,12 @@ else
     pass_case
 fi
 
-case_start 'export false leaves GITHUB_ENV alone and lines merges after append-to'
+case_start 'export false leaves GITHUB_ENV alone and no output carries a value'
 dir="$(new_workspace "$ACTION" "$STEP")"
-apply "$dir" $'PASSWORD=s3cret' EXPORT_ENV=false ALLOW_MULTILINE=false APPEND_TO=$'USER=demo\nURL=https://x\n'
+apply "$dir" $'PASSWORD=s3cret-value' EXPORT_ENV=false
 assert_equals 0 "$STEP_STATUS" 'exit status' \
     && assert_equals '' "$(cat "$dir/env")" 'GITHUB_ENV file' \
-    && assert_equals $'USER=demo\nURL=https://x\nPASSWORD=s3cret' "$(step_output "$dir" lines)" 'lines' \
-    && pass_case
-
-case_start 'with no entries lines is append-to unchanged'
-dir="$(new_workspace "$ACTION" "$STEP")"
-apply "$dir" '' ALLOW_MULTILINE=false APPEND_TO=$'USER=demo\n'
-assert_equals 0 "$STEP_STATUS" 'exit status' \
-    && assert_equals $'USER=demo\n.' "$(step_output "$dir" lines; printf .)" 'lines' \
+    && assert_not_contains "$(cat "$dir/output")" 's3cret-value' 'GITHUB_OUTPUT file' \
     && pass_case
 
 finish_suite

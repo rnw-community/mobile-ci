@@ -36,15 +36,6 @@ on:
                 type: string
                 required: false
                 default: '["self-hosted","trf-linux-amd64-4x8"]'
-            ios-simulator-archs:
-                description: >-
-                    Architecture of the Simulator `.app` seed-ios builds and
-                    publishes: `arm64` (default) or `x86_64`, nothing else. Must
-                    match the e2e and screenshot workflows' ios-simulator-archs,
-                    or the warm-up publishes under a key no pull request looks up.
-                type: string
-                required: false
-                default: arm64
             ios-targets:
                 description: >-
                     JSON array of iOS build targets: {name, appDir, workspace, scheme, prebuildCommand}.
@@ -82,12 +73,11 @@ on:
             android-abis:
                 description: >-
                     Comma-separated ABIs the Android base compiles, passed to Gradle
-                    as -PreactNativeArchitectures. 'auto' (default) is x86_64, the
-                    ABI of android-maestro.yml's default avd driver, unless
-                    gradle-args or build-env already pins reactNativeArchitectures.
-                    Part of the native key: it must resolve to the same ABIs as the
-                    e2e workflow's android-abis, so a redroid e2e pipeline passes
-                    arm64-v8a here. Empty compiles every ABI the project declares.
+                    as -PreactNativeArchitectures. 'auto' (default) is arm64-v8a, the
+                    ABI of the farm's emulators, unless gradle-args or build-env
+                    already pins reactNativeArchitectures. Part of the native key: it
+                    must resolve to the same ABIs as android-e2e.yml's android-abis.
+                    Empty compiles every ABI the project declares.
                 type: string
                 required: false
                 default: auto
@@ -294,7 +284,7 @@ jobs:
             targets: ${{ steps.caches.outputs.targets }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Mark the targets whose iOS compile caches are missing
@@ -383,7 +373,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v4.20.1 # v4.20.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.0.0 # v5.0.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -396,7 +386,6 @@ jobs:
             app-artifact-prefix: ios-base-app
             plan-artifact-prefix: ios-base-plan
             toolchain: xcode-${{ inputs.xcode-version }}-${{ inputs.xcode-build }}${{ inputs.rct-use-prebuilt-rncore && '-rncore' || '' }}${{ inputs.rct-use-rn-dep && '-rndep' || '' }}${{ inputs.expo-use-precompiled-modules && '-precompiled' || '' }}
-            ios-simulator-archs: ${{ inputs.ios-simulator-archs }}
             base-backend: ${{ inputs.base-backend }}
             base-flavor: ${{ inputs.base-flavor }}
             fingerprint-config: ${{ inputs.fingerprint-config }}
@@ -424,7 +413,7 @@ jobs:
             key-segment: ${{ steps.android-abis.outputs.key-segment }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Resolve the Android ABIs
@@ -432,8 +421,6 @@ jobs:
               shell: bash
               env:
                   ANDROID_ABIS: ${{ inputs.android-abis }}
-                  ANDROID_DRIVER: avd
-                  EMULATOR_ARCH: x86_64
                   GRADLE_ARGS: ${{ inputs.gradle-args }}
                   BUILD_ENV: ${{ inputs.build-env }}
               run: |
@@ -473,12 +460,7 @@ jobs:
                         abis=''
                         echo "android-abis is auto and $pinned_by already pins reactNativeArchitectures to '$pinned'; it is left to $pinned_by."
                       else
-                        case "$ANDROID_DRIVER" in
-                          avd) abis="$EMULATOR_ARCH" ;;
-                          redroid) abis=arm64-v8a ;;
-                          device-cloud) fail "android-abis is auto but android-driver is device-cloud, whose device architecture this workflow cannot see, so no ABI follows from it. Set android-abis explicitly to the ABIs Device Cloud's devices run (and pass seed-native-cache.yml the same value, or the warm-up publishes under another key)." ;;
-                          *) fail "android-abis is auto but android-driver '$ANDROID_DRIVER' is neither 'avd' nor 'redroid', so no ABI follows from it. Set android-abis explicitly." ;;
-                        esac
+                        abis=arm64-v8a
                       fi
                       ;;
                     '')
@@ -525,7 +507,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v4.20.1 # v4.20.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.0.0 # v5.0.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -581,7 +563,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -622,7 +604,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.0 # v5.0.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -752,13 +734,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.0.0 # v5.0.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -789,7 +771,7 @@ jobs:
 
             - name: setup-xcode-pinned
               id: xcode
-              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.0.0 # v5.0.0
               with:
                   version: ${{ inputs.xcode-version }}
                   build: ${{ inputs.xcode-build }}
@@ -803,7 +785,7 @@ jobs:
 
             - name: Restore the React Native prebuilt cache
               id: rn-prebuilts
-              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.0.0 # v5.0.0
               with:
                   app-dir: ${{ matrix.appDir }}
 
@@ -831,12 +813,12 @@ jobs:
             - name: native-app-cache (restore)
               id: native-app-cache
               if: '!inputs.force-base && !matrix.forceNative'
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v5.0.0 # v5.0.0
               with:
                   mode: restore
                   path: .ci-cache/ios-native-app/${{ matrix.name }}
                   profile: ${{ inputs.ios-cache-profile }}-${{ matrix.name }}
-                  arch: ${{ inputs.ios-simulator-archs }}
+                  arch: arm64
                   toolchain: ${{ steps.xcode.outputs.toolchain-key }}
                   fingerprint: ${{ matrix.nativeKey }}
 
@@ -847,7 +829,7 @@ jobs:
 
             - name: setup-ccache-ios (restore)
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.0.0 # v5.0.0
               with:
                   mode: restore
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -860,7 +842,7 @@ jobs:
 
             - name: build-ios-app
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/build-ios-app@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/build-ios-app@v5.0.0 # v5.0.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   workspace: ${{ matrix.workspace }}
@@ -874,8 +856,6 @@ jobs:
                   rct-use-prebuilt-rncore: ${{ inputs.rct-use-prebuilt-rncore }}
                   rct-use-rn-dep: ${{ inputs.rct-use-rn-dep }}
                   expo-use-precompiled-modules: ${{ inputs.expo-use-precompiled-modules }}
-                  archs: ${{ inputs.ios-simulator-archs }}
-                  excluded-archs: ${{ inputs.ios-simulator-archs == 'x86_64' && 'arm64' || 'x86_64' }}
 
             - name: Save the React Native prebuilt cache
               if: steps.native-app-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && steps.rn-prebuilts.outputs.cache-hit != 'true'
@@ -888,7 +868,7 @@ jobs:
 
             - name: setup-ccache-ios (save)
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.0.0 # v5.0.0
               with:
                   mode: save
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -896,12 +876,12 @@ jobs:
 
             - name: native-app-cache (save)
               if: steps.native-app-cache.outputs.cache-hit != 'true' && !inputs.force-base
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v5.0.0 # v5.0.0
               with:
                   mode: save
                   path: .ci-cache/ios-native-app/${{ matrix.name }}
                   profile: ${{ inputs.ios-cache-profile }}-${{ matrix.name }}
-                  arch: ${{ inputs.ios-simulator-archs }}
+                  arch: arm64
                   toolchain: ${{ steps.xcode.outputs.toolchain-key }}
                   fingerprint: ${{ matrix.nativeKey }}
 
@@ -918,7 +898,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: inputs.publish-base && github.ref_name == github.event.repository.default_branch
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.0.0 # v5.0.0
               with:
                   mode: publish
                   platform: ios
@@ -958,7 +938,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.0 # v5.0.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -999,7 +979,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.0 # v5.0.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -1129,13 +1109,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.0.0 # v5.0.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.0 # v5.0.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -1182,7 +1162,7 @@ jobs:
             - name: native-app-cache (restore)
               id: native-app-cache
               if: '!inputs.force-base'
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v5.0.0 # v5.0.0
               with:
                   mode: restore
                   path: .ci-cache/android-native-app/${{ matrix.name }}
@@ -1199,7 +1179,7 @@ jobs:
             - name: build-android-app
               id: build
               if: steps.native-app-cache.outputs.cache-hit != 'true'
-              uses: rnw-community/mobile-ci/actions/build-android-app@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/build-android-app@v5.0.0 # v5.0.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   cmdline-tools-version: ${{ inputs.cmdline-tools-version }}
@@ -1214,7 +1194,7 @@ jobs:
 
             - name: native-app-cache (save)
               if: steps.native-app-cache.outputs.cache-hit != 'true' && !inputs.force-base
-              uses: rnw-community/mobile-ci/actions/native-app-cache@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/native-app-cache@v5.0.0 # v5.0.0
               with:
                   mode: save
                   path: .ci-cache/android-native-app/${{ matrix.name }}
@@ -1225,7 +1205,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: inputs.publish-base && github.ref_name == github.event.repository.default_branch
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v4.20.1 # v4.20.1
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.0.0 # v5.0.0
               with:
                   mode: publish
                   platform: android
