@@ -118,6 +118,17 @@ plan() {
         APPEARANCES='["light","dark"]' SETTLE_SECONDS=4 OUTPUT_DIR="$dir/work/out" "$@"
 }
 
+case_start 'a repeated or path-like locale fails on both platforms'
+result=ok
+for locales in '["en","en"]' '["../en"]'; do
+    for manifest in "$IOS_MANIFEST" "$PIXEL"; do
+        validate CAPTURE_MANIFEST="$(jq -c --argjson l "$locales" '.[0].locales = $l' <<< "$manifest")"
+        assert_equals 1 "$STEP_STATUS" "exit status for $locales" \
+            && assert_contains "$(cat "$dir/log")" "'locales'" 'error' || result=failed
+    done
+done
+[ "$result" = ok ] && pass_case
+
 case_start 'the plan holds every locale x appearance x scene cell at the raw layout path'
 plan
 plan_file="$(step_output "$dir" plan)"

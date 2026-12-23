@@ -1111,19 +1111,19 @@ jobs:
                   invalid_ios=$(jq -c '
                       [.[] | select(
                           (.device | type != "string" or length == 0) or
-                          (.locales | type != "array" or length == 0 or any(.[]; type != "string" or length == 0)) or
+                          (.locales | type != "array" or length == 0 or length != (unique | length) or any(.[]; type != "string" or (test("^[A-Za-z0-9_-]+$") | not))) or
                           (.appearances | type != "array" or length == 0 or any(.[]; . != "light" and . != "dark")) or
                           ((.orientation // "portrait") as $o | ($o != "portrait" and $o != "landscape"))
                       )]
                   ' <<< "$ios_entries")
                   if [ "$invalid_ios" != '[]' ]; then
-                    echo "::error::capture-manifest has invalid iOS entries (each needs a non-empty 'device' string naming an exact simulator, a 'locales' array of non-empty strings, an 'appearances' array containing only 'light'/'dark', and orientation 'portrait'/'landscape' if set): $invalid_ios"
+                    echo "::error::capture-manifest has invalid iOS entries (each needs a non-empty 'device' string naming an exact simulator, a 'locales' array of unique ^[A-Za-z0-9_-]+\$ strings, an 'appearances' array containing only 'light'/'dark', and orientation 'portrait'/'landscape' if set): $invalid_ios"
                     exit 1
                   fi
                   invalid_android=$(jq -c '
                       [.[] | select(
                           (.device | type != "string" or length == 0 or (test("^[A-Za-z0-9 ._-]+$") | not)) or
-                          (.locales | type != "array" or length == 0 or any(.[]; type != "string" or length == 0)) or
+                          (.locales | type != "array" or length == 0 or length != (unique | length) or any(.[]; type != "string" or (test("^[A-Za-z0-9_-]+$") | not))) or
                           (.appearances | type != "array" or length == 0 or any(.[]; . != "light" and . != "dark")) or
                           ((.orientation // "portrait") != "portrait") or
                           (.width | type != "number" or . != floor or . < 1) or
@@ -1132,7 +1132,7 @@ jobs:
                       )]
                   ' <<< "$android_entries")
                   if [ "$invalid_android" != '[]' ]; then
-                    echo "::error::capture-manifest has invalid Android entries (each needs a 'device' label matching ^[A-Za-z0-9 ._-]+\$, a 'locales' array of non-empty strings, an 'appearances' array containing only 'light'/'dark', positive integer 'width'/'height'/'density', and no orientation other than 'portrait' - Android landscape is a documented v1.6.0 non-goal): $invalid_android"
+                    echo "::error::capture-manifest has invalid Android entries (each needs a 'device' label matching ^[A-Za-z0-9 ._-]+\$, a 'locales' array of unique ^[A-Za-z0-9_-]+\$ strings, an 'appearances' array containing only 'light'/'dark', positive integer 'width'/'height'/'density', and no orientation other than 'portrait' - Android landscape is a documented v1.6.0 non-goal): $invalid_android"
                     exit 1
                   fi
                   landscape_ios=$(jq -r '[.[] | select((.orientation // "portrait") != "portrait") | .device] | join(", ")' <<< "$ios_entries")
