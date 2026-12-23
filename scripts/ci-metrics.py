@@ -23,7 +23,8 @@ Definitions:
   Failures      failed or timed-out jobs, except roll-up jobs that only
                 report other jobs' results; infra when the job timed out or
                 its failure annotations name an INFRA_PATTERNS cause and
-                nothing else but the bare exit-code line, test otherwise.
+                nothing else but the bare exit-code line, or only an artifact
+                service 5xx/429, test otherwise.
 """
 import argparse
 import datetime as dt
