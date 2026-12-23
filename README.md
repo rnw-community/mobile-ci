@@ -199,6 +199,12 @@ Removed from actions that stay: `allow-multiline`, `append-to` and the `lines` o
 `apply-secret-env`; `screenshots-dir`, `locale-env` and `maestro-*` of
 `capture-screenshots-android`; `test-framework`, `driver` and `shadow` of `e2e-suite`.
 
+## What changed in v5.0.x
+
+- **v5.0.1** — a run with more e2e targets than free farm devices starts one worker per
+  target instead of counting 0 free, and an artifact-service 5xx or 429 counts as an
+  infrastructure failure. The plan job clears a failed Android SDK setup and tries once more.
+
 ## What changed in v4.x
 
 - **v4.20.1** — `native-publish.yml` records iOS store builds submitted from a fleet Mac:
