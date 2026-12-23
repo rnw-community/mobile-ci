@@ -162,6 +162,7 @@ runs:
           fi
           invalid=$(jq -c '
               [.[] | select(
+                  has("flow") or has("test") or
                   ((.name // "") | (type != "string") or (test("^[A-Za-z0-9_-]+$") | not)) or
                   ((.deepLink // "") | (type != "string") or . == "") or
                   (has("settleSeconds") and ((.settleSeconds | type) != "number" or (.settleSeconds | floor) != .settleSeconds or .settleSeconds < 0 or .settleSeconds > 120)) or
@@ -171,7 +172,7 @@ runs:
               )]
           ' <<< "$SCENES_JSON")
           if [ "$invalid" != '[]' ]; then
-            echo "::error::scenes has invalid entries (each needs a unique 'name' matching ^[A-Za-z0-9_-]+\$, a non-empty 'deepLink', optional integer 'settleSeconds' 0-120, optional non-empty 'platforms' subset of [\"ios\",\"android\"], optional non-empty 'locales' of ^[A-Za-z0-9_-]+\$ strings, optional non-empty 'appearances' subset of [\"light\",\"dark\"]): $invalid"
+            echo "::error::scenes has invalid entries (each needs a unique 'name' matching ^[A-Za-z0-9_-]+\$, a non-empty 'deepLink' and no 'flow' or 'test', optional integer 'settleSeconds' 0-120, optional non-empty 'platforms' subset of [\"ios\",\"android\"], optional non-empty 'locales' of ^[A-Za-z0-9_-]+\$ strings, optional non-empty 'appearances' subset of [\"light\",\"dark\"]): $invalid"
             exit 1
           fi
           duplicate_names=$(jq -r '[.[].name] | group_by(.) | map(select(length > 1)[0]) | join(", ")' <<< "$SCENES_JSON")

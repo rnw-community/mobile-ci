@@ -736,10 +736,7 @@ jobs:
             e2e-cache-test-paths: ${{ inputs.e2e-cache-test-paths }}
             e2e-cache-state-command: ${{ inputs.e2e-cache-state-command }}
             e2e-cache-export-command: ${{ inputs.e2e-cache-export-command }}
-            # A pass vouches for the suite that ran, so its project is part of the key.
-            e2e-cache-extra-paths: |
-                ${{ inputs.e2e-cache-extra-paths }}
-                ${{ inputs.e2e-dir }}
+            e2e-cache-extra-paths: ${{ inputs.e2e-cache-extra-paths }}
             platform: android
             targets: ${{ needs.detect.outputs.targets }}
             build-strategy: ${{ needs.detect.outputs.build-strategy }}

@@ -64,6 +64,10 @@ being cut) that consumers pin to in practice. **No
    advance). Do not tag a commit whose self-references still point at the
    previous release.
 
+   Title the PR `release: vX.Y.Z — <summary>`. The squash commit takes that
+   title, and `self-test` recognises a release only by its `release: vX.Y.Z`
+   start; with any other title it waits for a tag that nothing will create.
+
 2. **Verify `self-test` is green** on the commit you intend to tag —
    `actionlint`, `zizmor`, and `dry-lint-local-refs` all passing on `main` at
    that exact SHA. Do not tag a commit whose `self-test` run you have not

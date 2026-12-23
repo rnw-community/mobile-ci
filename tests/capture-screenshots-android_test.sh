@@ -81,4 +81,13 @@ if assert_equals 1 "$STEP_STATUS" 'status' \
     pass_case
 fi
 
+case_start 'a flow or test beside a deep link is rejected, not dropped'
+statuses=''
+for extra in '"flow":"home.yaml"' '"test":"home"'; do
+    dir=$(new_workspace "$ACTION" 'Validate scene manifest')
+    run_step "$dir" SCENES_JSON="[{\"name\":\"home\",\"deepLink\":\"app://home\",$extra}]" SETTLE_SECONDS=3
+    statuses+="$STEP_STATUS "
+done
+if assert_equals '1 1 ' "$statuses" 'statuses'; then pass_case; fi
+
 finish_suite

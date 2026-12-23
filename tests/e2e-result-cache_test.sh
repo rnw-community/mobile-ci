@@ -11,6 +11,7 @@ for platform in ('ios', 'android'):
     inputs = workflow[True]['workflow_call']['inputs']
     assert inputs['e2e-result-cache']['default'] is False
     assert 'e2e-cache-extra-paths' in inputs
+    assert workflow['jobs']['plan']['with']['e2e-cache-extra-paths'] == '${{ inputs.e2e-cache-extra-paths }}', 'e2e-dir must not defeat e2e-cache-test-paths'
     assert 'e2e-cache' in workflow['jobs']['plan']['with']
     planner = yaml.safe_load(open(f"{os.environ['REPO']}/.github/workflows/expo-base-plan.yml"))
     steps = {step.get('name'): step for step in planner['jobs']['plan']['steps']}

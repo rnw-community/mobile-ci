@@ -59,10 +59,9 @@
                 "orientation": {
                     "type": "string",
                     "enum": [
-                        "portrait",
-                        "landscape"
+                        "portrait"
                     ],
-                    "description": "Defaults to portrait. Android entries must be portrait."
+                    "description": "Defaults to portrait, the only orientation a capture supports."
                 },
                 "width": {
                     "type": "integer",
@@ -138,7 +137,7 @@
                 "test": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_.-]+$",
-                    "description": "A scene your e2e project implements. iOS only."
+                    "description": "A scene your e2e project implements. iOS, or Android with android-driver simlock."
                 },
                 "readySelector": {
                     "description": "Required on an iOS deepLink scene: a non-empty string or {\"id\": \"<testID>\"} that must be visible before the capture.",

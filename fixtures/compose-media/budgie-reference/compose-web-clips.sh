@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compose landing-site clip media from raw Maestro recordings into webm+mp4+poster at packages/landing/public/media/<slug>/<locale>/<theme>/<scene>.{webm,mp4}+<scene>-poster.webp.
+# Compose landing-site clip media from raw E2E recordings into webm+mp4+poster at packages/landing/public/media/<slug>/<locale>/<theme>/<scene>.{webm,mp4}+<scene>-poster.webp.
 set -euo pipefail
 
 DESIGN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

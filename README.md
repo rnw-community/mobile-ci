@@ -155,7 +155,7 @@ called workflow's jobs request — see the table in
 
 **Maestro is gone.** E2E tests and iOS store captures run one way: a tester-army
 suite from Linux against devices leased from a simlock farm. `v4` stays frozen at
-`v4.20.0`, so a caller on it keeps working until it moves.
+`v4.20.1`, so a caller on it keeps working until it moves.
 
 To move a caller to `@v5.0.0`:
 
@@ -165,7 +165,9 @@ To move a caller to `@v5.0.0`:
 2. On both, delete `test-framework`, `flows-dir` and the other flow inputs,
    `shard-count`, `balance-shards`, `junit-report`, `maestro-*`, `ios-driver`,
    `android-driver`, `device-cloud-*`, `redroid-*`, `emulator-*`, `simulator-*`,
-   `simslim-*`, `test-runner-labels` and `e2e-required`. `e2e-dir`, `simlock-url` and
+   `simslim-*`, `test-runner-labels`, `e2e-required`, `include-tags`, `exclude-tags`,
+   `pre-test-command`, `app-warm-seconds` and `shard-manifest-dir`. Replace
+   `test-timeout-minutes` with `e2e-timeout-minutes`. `e2e-dir`, `simlock-url` and
    the `simlock-token` secret are now required. Rename `runner-labels` to
    `build-runner-labels` and the `maestro-secrets-env` secret to `e2e-secrets-env`.
    A target's `flowsDir` no longer means anything: remove it.
@@ -175,7 +177,7 @@ To move a caller to `@v5.0.0`:
    Delete `test-framework`, `capture-mode`, `capture-runner-labels`, `screenshots-dir`,
    `scenes-*-pattern`, `launch-settle-seconds`, `deeplink-confirm-*`, `maestro-*`,
    `simslim-*` and `simulator-*`, in the config file too, where an unknown key fails
-   closed. Pass `e2e-dir`, `simlock-url` and `simlock-token`. A `flow` scene, a
+   closed. Pass `e2e-dir`, `simlock-url` and `simlock-token`. An iOS `landscape` entry, a `flow` scene, a
    `{"id", "env"}` locale object and a `seed-command` with iOS entries now fail closed,
    as do iOS and Android entries in one call. For Android farm captures replace
    `test-framework: e2e` with `android-driver: simlock`. Direct Android captures
