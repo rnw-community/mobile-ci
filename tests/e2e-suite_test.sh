@@ -381,6 +381,14 @@ if assert_equals 1 "$STEP_STATUS" 'status' \
     pass_case
 fi
 
+case_start 'a full farm with fewer devices than targets waits too, instead of starting every target (#398)'
+BUSY_TARGETS="$SIX_TARGETS" busy 1 1 '{"capacity":{"ios":{"limit":2,"used":2}}}'
+if assert_equals 1 "$STEP_STATUS" 'status' \
+    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite ran' \
+    && assert_equals 2 "$(capacity_polls)" 'capacity polls'; then
+    pass_case
+fi
+
 case_start 'two targets still get four workers each from eight free devices (#398)'
 BUSY_TARGETS='[{"name":"a"},{"name":"b"}]' busy 4 10 '{"capacity":{"ios":{"limit":8,"used":0}}}'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \

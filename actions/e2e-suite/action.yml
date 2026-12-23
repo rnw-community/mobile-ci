@@ -281,7 +281,7 @@ runs:
               while :; do
                 read -r free need < <(printf 'Authorization: Bearer %s\n' "$SIMLOCK_TOKEN" \
                   | curl -fsS -m 15 -H @- "${SIMLOCK_URL%/}/v1/status" 2>/dev/null \
-                  | jq -r --arg platform "$E2E_PLATFORM" --argjson targets "$targets" --argjson workers "$E2E_WORKERS" '.capacity as $c | $c[$platform] | if .limit == null then empty else "\(([([.limit - ((.used // 0) - (.warm // 0))] + [$c.global | objects | select(.maxRunning | type == "number") | .maxRunning - (.running // 0) - (.reserved // 0) + (.warm // 0)] | min), 0] | max) | [(. / $targets | floor), ([., 1] | min)] | max) \([([.limit] + [$c.global | objects | .maxRunning | numbers] | min) / $targets | floor, $workers] | min)" end' 2>/dev/null || true) || true
+                  | jq -r --arg platform "$E2E_PLATFORM" --argjson targets "$targets" --argjson workers "$E2E_WORKERS" '.capacity as $c | $c[$platform] | if .limit == null then empty else "\(([([.limit - ((.used // 0) - (.warm // 0))] + [$c.global | objects | select(.maxRunning | type == "number") | .maxRunning - (.running // 0) - (.reserved // 0) + (.warm // 0)] | min), 0] | max) | [(. / $targets | floor), ([., 1] | min)] | max) \([([.limit] + [$c.global | objects | .maxRunning | numbers] | min) / $targets | floor, 1] | max | [., $workers] | min)" end' 2>/dev/null || true) || true
                 case "${free:-}${need:-x}" in
                   *[!0-9]*)
                     if [ -n "$last_full" ]; then
@@ -312,7 +312,6 @@ runs:
                       sleep 30
                       continue
                     fi
-                    if [ "$free" -lt 1 ]; then free=1; fi
                     if [ "$free" -lt "$E2E_WORKERS" ]; then
                       if [ -n "$full_waiting" ] && [ "$free" -lt "$need" ]; then
                         if [ -z "$full_ended" ] && [ -n "$out_of_time" ]; then

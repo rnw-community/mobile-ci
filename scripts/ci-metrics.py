@@ -54,9 +54,10 @@ INFRA_PATTERNS = [
         r'an error occurred trying to start process',
         r'process completed with exit code (127|137|143)\b',
         r'^infrastructure failure:',
-        r'failed to (create|finalize)artifact: [^()]*failed request: \((5[0-9][0-9]|429)\)',
     )
 ]
+ARTIFACT_OUTAGE = re.compile(
+    r'failed to (createartifact|finalizeartifact|listartifacts|getsignedartifacturl): [^()]*failed request: \((5[0-9][0-9]|429)\)', re.I)
 TIMED_OUT = re.compile(r'exceeded the maximum execution time', re.I)
 ROLLUP = re.compile(r'required jobs did not succeed', re.I)
 EXIT_LINE = re.compile(r'process completed with exit code [0-9]+\.?', re.I)
@@ -183,13 +184,18 @@ def is_infra(job, annotations):
     """Infra when the job timed out, or when an annotation names an infra cause and
     every other failure annotation is too, or is the runner's bare exit-code line.
     One test failure among them makes the job a test failure: a test that hit a
-    refused connection mentions the network, but it still failed a test."""
+    refused connection mentions the network, but it still failed a test. An artifact
+    service outage does not excuse an exit-code line: the artifact actions print
+    none, so a step such as the test suite failed as well."""
     if job.get('conclusion') == 'timed_out':
         return True
     failures = [a for a in annotations
                 if a.get('annotation_level', 'failure') == 'failure' and (a.get('message') or a.get('title'))]
     infra = [any(pattern.search(a.get('message', '') + ' ' + a.get('title', '')) for pattern in INFRA_PATTERNS) for a in failures]
-    return any(infra) and all(hit or EXIT_LINE.fullmatch(a.get('message', '').strip()) for hit, a in zip(infra, failures))
+    outage = [bool(ARTIFACT_OUTAGE.search(a.get('message', ''))) for a in failures]
+    return any(infra + outage) and all(
+        hit or down or (any(infra) and EXIT_LINE.fullmatch(a.get('message', '').strip()))
+        for hit, down, a in zip(infra, outage, failures))
 
 
 def quantile(values, q):
