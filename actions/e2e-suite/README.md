@@ -71,7 +71,7 @@ stdin, never on its command line.
 | --- | --- | --- | --- |
 | `mode` | all | — (required) | `validate`, `run` or `release`; anything else fails. |
 | `platform` | all | — (required) | `ios` or `android`. |
-| `abis` | validate | `''` | Comma-separated ABIs the app is built for (`ios-simulator-archs`, or the resolved `android-abis`); empty for every ABI the project declares. |
+| `abis` | validate | `''` | Comma-separated ABIs the Android app is built for (the resolved `android-abis`); empty for every ABI the project declares. |
 | `e2e-dir` | all | `''` | The e2e project's directory. |
 | `install-command` | run | `npm ci --no-audit --no-fund` | Installs the e2e project, in `e2e-dir`. |
 | `command` | run | `''` | Runs the suite, in `e2e-dir`; writes its report under `.e2e`. |

@@ -1193,7 +1193,6 @@ jobs:
               run: |
                   result=failed
                   trap 'echo "result=$result" >> "$GITHUB_OUTPUT"' EXIT
-                  SUITE='e2e suite'
                   summary() {
                     printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
                   }
@@ -1242,17 +1241,17 @@ jobs:
                     exit 1
                   fi
                   if [ "$TEST_RESULT" != "success" ]; then
-                    echo "::error::Required jobs did not succeed: $SUITE (result: $TEST_RESULT)."
-                    summary "### Android E2E: failed ($SUITE result: $TEST_RESULT)"
+                    echo "::error::Required jobs did not succeed: e2e suite (result: $TEST_RESULT)."
+                    summary "### Android E2E: failed (e2e suite result: $TEST_RESULT)"
                     cancelled_hint "$TEST_RESULT"
                     exit 1
                   fi
                   if [ "$DETECT_FORCED" = 'true' ]; then
                     result=passed
-                    echo "Passed: $SUITE (forced by the '${FORCE_LABEL}' label)."
+                    echo "Passed: e2e suite (forced by the '${FORCE_LABEL}' label)."
                     summary "### Android E2E: passed (forced by the \`${FORCE_LABEL}\` label)"
                     exit 0
                   fi
                   result=passed
-                  echo "Passed: $SUITE."
-                  summary "### Android E2E: passed ($SUITE)"
+                  echo "Passed: e2e suite."
+                  summary "### Android E2E: passed (e2e suite)"

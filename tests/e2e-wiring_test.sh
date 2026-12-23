@@ -39,8 +39,8 @@ for platform in ios android; do
     workflow="$REPO_ROOT/.github/workflows/$platform-e2e.yml"
     # shellcheck disable=SC2016 # the literal expressions the workflow must carry.
     case "$platform" in
-        ios) abis='${{ inputs.ios-simulator-archs }}' app=Base.app ;;
-        android) abis='${{ steps.android-abis.outputs.built }}' app=app-release.apk ;;
+        ios) abis='' app=Base.app ;;
+        android) abis="'abis': '\${{ steps.android-abis.outputs.built }}'," app=app-release.apk ;;
     esac
 
     case_start "$platform-e2e: detect validates the e2e call through e2e-suite"
@@ -48,7 +48,7 @@ for platform in ios android; do
     if out="$(check "$workflow" "[p for p in [
         not pinned(step('detect', 'Validate the e2e call').get('uses'), 'e2e-suite') and 'uses',
         step('detect', 'Validate the e2e call')['with'] != {'mode': 'validate', 'platform': '$platform',
-            'abis': '$abis',
+            $abis
             'e2e-dir': '\${{ inputs.e2e-dir }}', 'workers': '\${{ inputs.e2e-workers }}', 'retries': '\${{ inputs.e2e-retries }}',
             'simlock-url': '\${{ inputs.simlock-url }}', 'simlock-token': '\${{ secrets.simlock-token }}'} and step('detect', 'Validate the e2e call')['with'],
     ] if p]")"; then pass_case; else fail_case "$out"; fi

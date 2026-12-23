@@ -491,7 +491,7 @@ no value for these behaves exactly as before.
 `build-strategy` is the one exception to that guarantee: a caller with neither
 a `config-path` entry nor an explicit value resolves to `auto` and repacks a
 published base, where v2 compiled natively. That is the behaviour change this
-major exists for — see [Migrating from v2](#migrating-from-v2).
+major exists for — see [Migrating from v2](../repack.md#migrating-from-v2).
 
 **"Explicit" means "different from the declared default".** GitHub gives a
 called workflow no signal for *whether* an input was passed — the `inputs`
@@ -525,7 +525,7 @@ that line first when a value is not what you expected.
 
 ### Loadable keys
 
-Exactly these 33 keys may appear in the config file (plus the tolerated
+Only these keys may appear in the config file (plus the tolerated
 `$schema` key described above, which is not a workflow input and is stripped
 before this list is checked). Anything else fails closed:
 
@@ -702,7 +702,6 @@ loadable from `config-path`; for those, the declared `default:` in
 | `control-runner-labels` | no | `'["ubuntu-latest"]'` | JSON array of runner labels for the lightweight control jobs (detect/status/collect/validate-manifest/cancel-queued-runs), which need no self-hosted hardware. Set it when the org has no hosted runners, e.g. an ephemeral RunsOn label set; it is passed on to `expo-base-plan.yml` by the workflows that call it. |
 | `runs-on-cache-bypass` | no | `false` | Opt-in. When a job lands on a RunsOn runner started with `extras=s3-cache`, whose cache proxy takes over the Actions results URL and breaks `actions/upload-artifact`/`download-artifact`, run a SHA-pinned `runs-on/action` first (via the [`runs-on-cache-bypass`](../../actions/runs-on-cache-bypass/README.md) action). A logged no-op on every other runner. |
 | `build-runner-labels`               | no       | `''`                                     | JSON array of runner labels for the iOS build job (and the Android build job, unless `android-build-runner-labels` is set). Falls back to `runner-labels`. |
-| `ios-simulator-archs`               | no       | `arm64`                                   | Simulator slice the iOS build produces: `arm64` or `x86_64`, anything else fails closed. Match the farm and the warm-up. An `x86_64` build has a separate native key. The [iOS e2e workflow](ios-e2e.md#x86_64-simulator-builds) requires `arm64`. |
 | `upload-runner-labels`              | no       | `''`                                     | JSON array of runner labels for the gated upload job. Falls back to `runner-labels`. |
 | `ios-target`                        | when the manifest has iOS entries | `''`   | Single iOS build target JSON object: `{name, appDir, workspace, scheme, appId, prebuildCommand}`. Renamed from `target` in v1.6.0. **cfg** |
 | `android-target`                    | when the manifest has Android entries | `''` | Single Android build target JSON object: `{name, appDir, appId, prebuildCommand}` — the same per-target shape as `android-e2e.yml`'s `targets` entries. **cfg** |
@@ -891,10 +890,10 @@ always()` (or `!cancelled()`) to see a `failed` result:
 Unlike `native-publish.yml`, none of these secrets are hard-required even
 when `upload-screenshots` is `true` - `upload-command` is entirely
 consumer-owned, and some fastlane setups authenticate a different way (e.g.
-`FASTLANE_SESSION` threaded through `EAS_EXTRA_ENV`). The two capture
-pipelines themselves need no secrets at all; `build-secrets-env` and
-`e2e-secrets-env` are there for an app whose build or seed hook does, and
-with neither passed every job behaves exactly as before.
+`FASTLANE_SESSION` threaded through `EAS_EXTRA_ENV`). A direct Android
+capture (`avd` or `redroid`) needs no secrets at all; every other capture needs
+`simlock-token`. `build-secrets-env` and `e2e-secrets-env` are there for an app
+whose build or e2e project needs them.
 
 ## Concurrency
 

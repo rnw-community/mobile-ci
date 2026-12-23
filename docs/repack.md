@@ -40,15 +40,12 @@ label or a strategy means the same thing in every pipeline.
 ## The native key is the correctness boundary
 
 ```
-key = <@expo/fingerprint hash> - <12 hex of (platform, flavor, toolchain, build-action hash, fingerprint-config hash[, ios-simulator-archs][, build-secrets digest])>
+key = <@expo/fingerprint hash> - <12 hex of (platform, flavor, toolchain, build-action hash, fingerprint-config hash[, build-secrets digest])>
 ```
 
-`ios-simulator-archs` enters the identity only when it is `x86_64`: an x86_64
-Simulator base and an arm64 one never share a key, while the default `arm64`
-hashes exactly what it hashed before the input existed, so no published base
-is orphaned. The repack itself is architecture-blind - it swaps the embedded
+The repack itself is architecture-blind - it swaps the embedded
 JavaScript bundle and assets and rewrites the Info.plist, never the Mach-O
-executable - so an x86_64 base repacks the same way an arm64 one does.
+executable.
 
 The build-action hash covers every file of the platform's build actions
 (`build-ios-app` and `setup-xcode-pinned`, or `build-android-app`) except
@@ -79,9 +76,8 @@ folded in beside it:
   neither a toolchain bump nor a flipped switch nor a changed Gradle task nor
   another ABI can leave a base reachable that was built the other way. The
   e2e workflow and the warm-up must therefore resolve the same ABIs:
-  `android-e2e.yml`'s `android-abis: auto` follows the driver (`x86_64` for
-  `avd`, `arm64-v8a` for `redroid`), `seed-native-cache.yml`'s is `x86_64`, so
-  a `redroid` pipeline passes `android-abis: arm64-v8a` to the warm-up;
+  `android-abis: auto` is `arm64-v8a` on both `android-e2e.yml` and
+  `seed-native-cache.yml`;
 - **the hash of `fingerprint.config.js`**, so relaxing an ignore rule
   invalidates every base published while it was in force;
 - **a SHA-256 digest of `build-secrets-env`**, when the caller passes that

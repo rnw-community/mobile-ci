@@ -15,8 +15,8 @@ inputs:
         required: true
     abis:
         description: >-
-            Comma-separated ABIs the app is built for: ios-simulator-archs, or the
-            resolved android-abis; empty for every ABI the project declares (validate).
+            Comma-separated ABIs the Android app is built for: the resolved android-abis;
+            empty for every ABI the project declares (validate).
         required: false
         default: ''
     e2e-dir:
@@ -114,8 +114,7 @@ runs:
           run: |
               set -euo pipefail
               case "$PLATFORM" in
-                ios) farm_abi=arm64 devices=simulators abis_input=ios-simulator-archs ;;
-                android) farm_abi=arm64-v8a devices=emulators abis_input=android-abis ;;
+                ios | android) ;;
                 *)
                   echo "::error::e2e-suite platform must be 'ios' or 'android'; got '$PLATFORM'."
                   exit 1
@@ -155,9 +154,9 @@ runs:
                   ;;
               esac
               case ",$ABIS," in
-                ,, | *",$farm_abi,"*) ;;
+                ,, | *,arm64-v8a,*) ;;
                 *)
-                  echo "::error::An e2e call runs the app on the farm's $farm_abi $devices; $abis_input '$ABIS' builds no $farm_abi."
+                  echo "::error::An e2e call runs the app on the farm's arm64-v8a emulators; android-abis '$ABIS' builds no arm64-v8a."
                   fail=1
                   ;;
               esac

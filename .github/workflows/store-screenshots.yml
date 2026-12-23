@@ -53,14 +53,6 @@ on:
                 type: string
                 required: false
                 default: ''
-            ios-simulator-archs:
-                description: >-
-                    Architecture of the Simulator `.app` the build produces: `arm64`
-                    (default) or `x86_64`. The latter gets its own native key.
-                    Match the farm's simulator architecture and the warm-up.
-                type: string
-                required: false
-                default: arm64
             upload-runner-labels:
                 description: >-
                     JSON array of runner labels for the gated upload job. Falls back to
@@ -1144,6 +1136,13 @@ jobs:
                     echo "::error::capture-manifest has iOS and Android entries. Capture Android from a separate call."
                     exit 1
                   fi
+                  case "$ANDROID_DRIVER" in
+                    avd|redroid|simlock) ;;
+                    *)
+                      echo "::error::Unsupported android-driver '$ANDROID_DRIVER'; expected 'avd', 'redroid' or 'simlock'."
+                      exit 1
+                      ;;
+                  esac
                   if [ "$ios_count" -gt 0 ] || [ "$ANDROID_DRIVER" = simlock ]; then
                     if [ -z "$E2E_DIR" ]; then
                       echo "::error::A simlock capture needs e2e-dir, the directory of the e2e project that captures the cells."
@@ -1362,7 +1361,6 @@ jobs:
             app-artifact-prefix: store-screenshots-app${{ needs.validate-manifest.outputs.artifact-scope }}
             plan-artifact-prefix: store-screenshots-ios-plan${{ needs.validate-manifest.outputs.artifact-scope }}
             toolchain: xcode-${{ inputs.xcode-version }}-${{ inputs.xcode-build }}${{ needs.validate-manifest.outputs.rct-use-prebuilt-rncore == 'true' && '-rncore' || '' }}${{ needs.validate-manifest.outputs.rct-use-rn-dep == 'true' && '-rndep' || '' }}${{ inputs.expo-use-precompiled-modules && '-precompiled' || '' }}
-            ios-simulator-archs: ${{ inputs.ios-simulator-archs }}
             base-backend: ${{ inputs.base-backend }}
             base-flavor: ${{ inputs.base-flavor }}
             fingerprint-config: ${{ inputs.fingerprint-config }}
@@ -1681,8 +1679,6 @@ jobs:
                   rct-use-prebuilt-rncore: ${{ needs.validate-manifest.outputs.rct-use-prebuilt-rncore }}
                   rct-use-rn-dep: ${{ needs.validate-manifest.outputs.rct-use-rn-dep }}
                   expo-use-precompiled-modules: ${{ inputs.expo-use-precompiled-modules }}
-                  archs: ${{ inputs.ios-simulator-archs }}
-                  excluded-archs: ${{ inputs.ios-simulator-archs == 'x86_64' && 'arm64' || 'x86_64' }}
 
             - name: Save the React Native prebuilt cache
               if: github.event_name != 'pull_request' && steps.rn-prebuilts.outputs.cache-hit != 'true'
@@ -2579,13 +2575,6 @@ jobs:
               env:
                   ANDROID_DRIVER: ${{ inputs.android-driver }}
               run: |
-                  case "$ANDROID_DRIVER" in
-                    redroid|avd) ;;
-                    *)
-                      echo "::error::Unsupported android-driver '$ANDROID_DRIVER'; expected 'redroid' or 'avd'."
-                      exit 1
-                      ;;
-                  esac
                   [ "$ANDROID_DRIVER" = avd ] || exit 0
                   [ "$(uname -s)" = Linux ] || exit 0
                   arch="$(uname -m)"

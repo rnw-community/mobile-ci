@@ -45,7 +45,6 @@ needing one is reported as a failure too — a skipped build is not a build.
 | `control-runner-labels` | no | `'["ubuntu-latest"]'` | JSON array of runner labels for the lightweight control jobs (detect/status/collect/validate-manifest/cancel-queued-runs), which need no self-hosted hardware. Set it when the org has no hosted runners, e.g. an ephemeral RunsOn label set; it is passed on to `expo-base-plan.yml` by the workflows that call it. |
 | `runs-on-cache-bypass` | no | `false` | Opt-in. When a job lands on a RunsOn runner started with `extras=s3-cache`, whose cache proxy takes over the Actions results URL and breaks `actions/upload-artifact`/`download-artifact`, run a SHA-pinned `runs-on/action` first (via the [`runs-on-cache-bypass`](../../actions/runs-on-cache-bypass/README.md) action). A logged no-op on every other runner. |
 | `build-runner-labels` | no | `'["self-hosted","macOS","ARM64"]'` | JSON array of self-hosted runner labels for the native build job. |
-| `ios-simulator-archs`         | no       | `arm64`                                    | The farm requires `arm64`. Use the same value for `seed-native-cache.yml`. See [x86_64 simulator builds](#x86_64-simulator-builds). |
 | `targets`                     | **yes**  | —                                          | JSON array of build targets: `{name, appDir, workspace, scheme, appId, prebuildCommand}`. `prebuildCommand` may be an empty string. Optional per target: `tolerateTestFailures`, `buildStrategy` — see [Several packages](#several-packages-per-target-fields-and-call-scope). |
 | `artifact-retention-days` | no | `7` | Retention in days of the e2e report artifact. |
 | `xcode-version`               | no       | `26.4.1`                                   | Xcode version string, e.g. `26.4.1`. |
@@ -185,7 +184,7 @@ workflow's own tag into `e2e-dir/node_modules`, then runs `e2e-command` in
 
 `e2e-secrets-env` entries are exported to the suite too (masked), for test
 credentials. A target with `tolerateTestFailures` turns failing tests into a
-warning, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. A `simlockDevices:` error from `@mobile-ci/e2e-simlock` (a malformed option, or an agent-device older than the farm accepts) or agent-device's own `RPC protocol is incompatible` in a run that wrote no report fails it with a `Setup failure:` annotation instead, which is never retried. The farm runs arm64 simulators, so e2e needs `ios-simulator-archs: arm64`; `detect` rejects anything else.
+warning, but not a run that tested nothing or hit an infrastructure error: no report, none executed or a run error fails the job with an `Infrastructure failure:` annotation, which [`rerun-infra-failures`](../../actions/rerun-infra-failures/README.md) retries once. A `simlockDevices:` error from `@mobile-ci/e2e-simlock` (a malformed option, or an agent-device older than the farm accepts) or agent-device's own `RPC protocol is incompatible` in a run that wrote no report fails it with a `Setup failure:` annotation instead, which is never retried.
 
 Your e2e config leases its devices with the package:
 
@@ -413,13 +412,6 @@ own, together with
 `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Making
 only `cancel-in-progress` conditional is not enough: a group shared by
 default-branch pushes still lets a third pending run replace the second. The example below does both.
-
-## x86_64 simulator builds
-
-The farm runs arm64 simulators. The detect job rejects an x86_64-only
-app before planning. A warm-up built with `ios-simulator-archs: x86_64`
-has a separate native key and cannot supply the arm64 base. Use `arm64`
-on this workflow and the warm-up.
 
 ## Permissions
 

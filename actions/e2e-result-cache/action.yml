@@ -23,7 +23,7 @@ inputs:
     description: JSON of the resolved target.
     default: '{}'
   test-paths:
-    description: Newline-separated existing files/directories covering flows, config, hooks and shard manifests, relative to repository root.
+    description: Newline-separated existing files/directories covering tests, config and hooks, relative to repository root.
     default: ''
   state-command:
     description: Optional app-dir command returning a nonempty version of mutable test state. Stdout is hashed, never printed.

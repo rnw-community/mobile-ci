@@ -166,13 +166,15 @@ To move a caller to `@v5.0.0`:
    `shard-count`, `balance-shards`, `junit-report`, `maestro-*`, `ios-driver`,
    `android-driver`, `device-cloud-*`, `redroid-*`, `emulator-*`, `simulator-*`,
    `simslim-*`, `test-runner-labels`, `e2e-required`, `include-tags`, `exclude-tags`,
-   `pre-test-command`, `app-warm-seconds` and `shard-manifest-dir`. Replace
+   `pre-test-command`, `app-warm-seconds`, `infra-retries`, `settle-before-flow` and
+   `shard-manifest-dir`. Replace
    `test-timeout-minutes` with `e2e-timeout-minutes`. `e2e-dir`, `simlock-url` and
    the `simlock-token` secret are now required. Rename `runner-labels` to
-   `build-runner-labels` and the `maestro-secrets-env` secret to `e2e-secrets-env`.
+   `build-runner-labels` and the `maestro-secrets-env` secret to `e2e-secrets-env`; drop `device-cloud-api-key`.
    A target's `flowsDir` no longer means anything: remove it.
 3. `android-abis: auto` now means `arm64-v8a`, the ABI of the farm's emulators, on
-   `android-e2e.yml` and `seed-native-cache.yml` alike.
+   `android-e2e.yml` and `seed-native-cache.yml` alike. iOS builds are always `arm64`:
+   delete `ios-simulator-archs` everywhere.
 4. On `store-screenshots.yml`, iOS entries are always captured by the e2e project.
    Delete `test-framework`, `capture-mode`, `capture-runner-labels`, `screenshots-dir`,
    `scenes-*-pattern`, `launch-settle-seconds`, `deeplink-confirm-*`, `maestro-*`,
@@ -192,6 +194,10 @@ To move a caller to `@v5.0.0`:
 Removed actions: `run-maestro-ios`, `run-maestro-android`, `run-maestro-android-redroid`,
 `run-maestro-device-cloud`, `maestro-flow-timings`, `capture-screenshots-ios`, and
 `scripts/maestro/`. `redroid-container` stays for an Android store capture.
+
+Removed from actions that stay: `allow-multiline`, `append-to` and the `lines` output of
+`apply-secret-env`; `screenshots-dir`, `locale-env` and `maestro-*` of
+`capture-screenshots-android`; `test-framework`, `driver` and `shadow` of `e2e-suite`.
 
 ## What changed in v4.x
 

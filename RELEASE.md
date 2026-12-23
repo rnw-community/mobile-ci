@@ -32,7 +32,7 @@ being cut) that consumers pin to in practice. **No
      perl -pi -e 's{(rnw-community/mobile-ci/(?:actions/[a-z0-9-]+|\.github/workflows/[a-z0-9-]+\.yml))\@v1\.3\.0(?:\s*#\s*v1\.3\.0)?}{$1\@v1.3.1 # v1.3.1}' "$f"
    done < <(grep -rl 'rnw-community/mobile-ci/' \
      --include='*.yml' .github/workflows actions \
-     | grep -v '^\.github/workflows/self-test\.yml$')
+     | grep -v -e '^\.github/workflows/self-test\.yml$' -e '^\.github/workflows/release\.yml$')
    ```
 
    Then confirm nothing was left behind — this must print nothing:
@@ -186,12 +186,12 @@ being cut) that consumers pin to in practice. **No
    The path list is the fail-closed part: a file that gained a
    self-reference but was never added there would be silently unchecked.
    Refresh it from the working tree before running the loop, using the same
-   `grep -rl` (minus `self-test.yml`) as step 1:
+   `grep -rl` as step 1:
 
    ```bash
    grep -rl 'uses: rnw-community/mobile-ci/' --include='*.yml' \
      .github/workflows actions \
-     | grep -v '^\.github/workflows/self-test\.yml$'
+     | grep -v -e '^\.github/workflows/self-test\.yml$' -e '^\.github/workflows/release\.yml$'
    ```
 
 8. **Smoke-check one consumer pipeline** against the new tag before calling

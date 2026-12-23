@@ -76,6 +76,12 @@ if assert_equals 0 "$android_alone" "android alone ($android_alone_log)" \
     pass_case
 fi
 
+case_start 'an unknown android-driver fails closed before any build'
+validate CAPTURE_MANIFEST="$PIXEL" ANDROID_TARGET="$ANDROID" IOS_TARGET= ANDROID_DRIVER=e2e CAPTURE_SCENES='[{"name":"home","deepLink":"app://"}]'
+if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" "Unsupported android-driver 'e2e'" 'error'; then
+    pass_case
+fi
+
 case_start 'Android on simlock accepts test scenes and requires the farm inputs'
 validate CAPTURE_MANIFEST="$PIXEL" ANDROID_TARGET="$ANDROID" IOS_TARGET= ANDROID_DRIVER=simlock
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \

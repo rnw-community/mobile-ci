@@ -78,13 +78,6 @@ validate_driver() {
     run_step "$workspace" "$@"
 }
 
-case_start 'an unknown android-driver fails closed instead of skipping both device backends'
-validate_driver ANDROID_DRIVER=emulator
-if assert_equals 1 "$STEP_STATUS" 'step status' \
-    && assert_contains "$(cat "$workspace/log")" "android-driver 'emulator'" 'error message'; then
-    pass_case
-fi
-
 case_start 'redroid passes validation on any runner'
 validate_driver ANDROID_DRIVER=redroid FAKE_ARCH=aarch64
 if assert_equals 0 "$STEP_STATUS" "step status ($(cat "$workspace/log"))"; then

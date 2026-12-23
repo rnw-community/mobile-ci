@@ -123,14 +123,6 @@ on:
                 type: string
                 required: false
                 default: ''
-            ios-simulator-archs:
-                description: >-
-                    `arm64` (default) or `x86_64`: the Simulator slice an ios base is
-                    built for. Folded into the native key by expo-native-key so the
-                    two never share a base. Ignored on android.
-                type: string
-                required: false
-                default: arm64
             base-backend:
                 type: string
                 required: false
@@ -530,7 +522,6 @@ jobs:
                   toolchain: ${{ inputs.toolchain }}${{ matrix.workspace && format('-{0}', matrix.workspace) || '' }}${{ matrix.scheme && format('-{0}', matrix.scheme) || '' }}
                   fingerprint-config: ${{ inputs.fingerprint-config }}
                   fingerprint-version: ${{ inputs.expo-fingerprint-version }}
-                  ios-simulator-archs: ${{ inputs.ios-simulator-archs }}
                   secrets-digest: ${{ steps.build-secrets.outputs.digest }}
 
             - name: Digest the e2e environment without exporting it

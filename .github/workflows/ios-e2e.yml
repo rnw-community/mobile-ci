@@ -54,14 +54,6 @@ on:
                 type: string
                 required: false
                 default: '["self-hosted","macOS","ARM64"]'
-            ios-simulator-archs:
-                description: >-
-                    The farm runs arm64 simulators. Use arm64 here and on
-                    seed-native-cache.yml. The detect job rejects a build
-                    that lacks the arm64 slice.
-                type: string
-                required: false
-                default: arm64
             targets:
                 description: >-
                     JSON array of build targets: {name, appDir, workspace, scheme, appId,
@@ -477,7 +469,6 @@ jobs:
               with:
                   mode: validate
                   platform: ios
-                  abis: ${{ inputs.ios-simulator-archs }}
                   e2e-dir: ${{ inputs.e2e-dir }}
                   workers: ${{ inputs.e2e-workers }}
                   retries: ${{ inputs.e2e-retries }}
@@ -610,7 +601,6 @@ jobs:
             app-artifact-prefix: ios-e2e-app${{ needs.detect.outputs.artifact-scope }}
             plan-artifact-prefix: ios-e2e-plan${{ needs.detect.outputs.artifact-scope }}
             toolchain: xcode-${{ inputs.xcode-version }}-${{ inputs.xcode-build }}${{ inputs.rct-use-prebuilt-rncore && '-rncore' || '' }}${{ inputs.rct-use-rn-dep && '-rndep' || '' }}${{ inputs.expo-use-precompiled-modules && '-precompiled' || '' }}
-            ios-simulator-archs: ${{ inputs.ios-simulator-archs }}
             base-backend: ${{ inputs.base-backend }}
             base-flavor: ${{ inputs.base-flavor }}
             fingerprint-config: ${{ inputs.fingerprint-config }}
@@ -931,8 +921,6 @@ jobs:
                   rct-use-prebuilt-rncore: ${{ inputs.rct-use-prebuilt-rncore }}
                   rct-use-rn-dep: ${{ inputs.rct-use-rn-dep }}
                   expo-use-precompiled-modules: ${{ inputs.expo-use-precompiled-modules }}
-                  archs: ${{ inputs.ios-simulator-archs }}
-                  excluded-archs: ${{ inputs.ios-simulator-archs == 'x86_64' && 'arm64' || 'x86_64' }}
 
             - name: Save the React Native prebuilt cache
               if: github.event_name != 'pull_request' && steps.rn-prebuilts.outputs.cache-hit != 'true'
@@ -1178,7 +1166,6 @@ jobs:
               run: |
                   result=failed
                   trap 'echo "result=$result" >> "$GITHUB_OUTPUT"' EXIT
-                  SUITE='e2e suite'
                   summary() {
                     printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
                   }
@@ -1227,17 +1214,17 @@ jobs:
                     exit 1
                   fi
                   if [ "$TEST_RESULT" != "success" ]; then
-                    echo "::error::Required jobs did not succeed: $SUITE (result: $TEST_RESULT)."
-                    summary "### iOS E2E: failed ($SUITE result: $TEST_RESULT)"
+                    echo "::error::Required jobs did not succeed: e2e suite (result: $TEST_RESULT)."
+                    summary "### iOS E2E: failed (e2e suite result: $TEST_RESULT)"
                     cancelled_hint "$TEST_RESULT"
                     exit 1
                   fi
                   if [ "$DETECT_FORCED" = 'true' ]; then
                     result=passed
-                    echo "Passed: $SUITE (forced by the '${FORCE_LABEL}' label)."
+                    echo "Passed: e2e suite (forced by the '${FORCE_LABEL}' label)."
                     summary "### iOS E2E: passed (forced by the \`${FORCE_LABEL}\` label)"
                     exit 0
                   fi
                   result=passed
-                  echo "Passed: $SUITE."
-                  summary "### iOS E2E: passed ($SUITE)"
+                  echo "Passed: e2e suite."
+                  summary "### iOS E2E: passed (e2e suite)"

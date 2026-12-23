@@ -549,7 +549,7 @@ done
 
 validate() {
     dir="$(new_workspace "$ACTION" "$VALIDATE")"
-    run_step "$dir" PLATFORM=ios ABIS=arm64 E2E_DIR=e2e E2E_WORKERS=2 E2E_RETRIES=1 \
+    run_step "$dir" PLATFORM=ios ABIS= E2E_DIR=e2e E2E_WORKERS=2 E2E_RETRIES=1 \
         SIMLOCK_URL=https://farm.invalid HAS_SIMLOCK_TOKEN=true "$@"
 }
 
@@ -572,12 +572,9 @@ if assert_equals 1 "$STEP_STATUS" 'status' \
     pass_case
 fi
 
-case_start "validate rejects an app the farm's arm64 devices cannot run, per platform"
-validate ABIS=x86_64
-ios_log="$STEP_STATUS $(cat "$dir/log")"
+case_start "validate rejects an Android app the farm's arm64 emulators cannot run"
 validate PLATFORM=android ABIS=x86_64
-if assert_contains "$ios_log" "1 ::error::An e2e call runs the app on the farm's arm64 simulators; ios-simulator-archs 'x86_64' builds no arm64." 'ios' \
-    && assert_equals 1 "$STEP_STATUS" 'android status' \
+if assert_equals 1 "$STEP_STATUS" 'android status' \
     && assert_contains "$(cat "$dir/log")" "::error::An e2e call runs the app on the farm's arm64-v8a emulators; android-abis 'x86_64' builds no arm64-v8a." 'android'; then
     pass_case
 fi
