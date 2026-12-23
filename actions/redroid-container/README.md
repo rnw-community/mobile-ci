@@ -68,7 +68,7 @@ each is also exported to the job environment under the name in parentheses.
 ```yaml
 - name: Start Redroid
   id: redroid
-  uses: rnw-community/mobile-ci/actions/redroid-container@v5.0.0 # v5.0.0
+  uses: rnw-community/mobile-ci/actions/redroid-container@v5.0.1 # v5.0.1
   with:
       mode: start
       container-name: redroid-screenshots-${{ strategy.job-index }}
@@ -81,7 +81,7 @@ each is also exported to the job environment under the name in parentheses.
 
 - name: Teardown Redroid
   if: always()
-  uses: rnw-community/mobile-ci/actions/redroid-container@v5.0.0 # v5.0.0
+  uses: rnw-community/mobile-ci/actions/redroid-container@v5.0.1 # v5.0.1
   with:
       mode: teardown
       container-name: redroid-screenshots-${{ strategy.job-index }}

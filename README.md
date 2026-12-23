@@ -19,7 +19,7 @@ on the farm require `simlock-token` to lease devices. The warm-up in
 `EXPO_TOKEN` or store signing credentials.
 
 **Released.** Exact `vX.Y.Z` tags are published, plus a floating major tag
-per major (`v5` is current, at `v5.0.0`; `v4` stays frozen at `v4.20.1`, `v3` at `v3.3.2`,
+per major (`v5` is current, at `v5.0.1`; `v4` stays frozen at `v4.20.1`, `v3` at `v3.3.2`,
 `v2` at `v2.3.0` and `v1` at `v1.23.1`) that
 moves with the latest release of that major — pin to an exact tag or a full
 commit SHA for reproducibility, or `@v5` to float. See
@@ -68,7 +68,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.0 # v5.0.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.1 # v5.0.1
 ```
 
 A read-only token does **not** mean nothing works. A base that is already
@@ -104,7 +104,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.0 # v5.0.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.1 # v5.0.1
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -157,7 +157,7 @@ called workflow's jobs request — see the table in
 suite from Linux against devices leased from a simlock farm. `v4` stays frozen at
 `v4.20.1`, so a caller on it keeps working until it moves.
 
-To move a caller to `@v5.0.0`:
+To move a caller to `@v5.0.1`:
 
 1. Rename the calls: `ios-maestro.yml` is `ios-e2e.yml`, `android-maestro.yml` is
    `android-e2e.yml`. Their result jobs are now `iOS E2E result` and `Android E2E
@@ -651,7 +651,7 @@ hardcoded before.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.0 # v5.0.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.1 # v5.0.1
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -705,7 +705,7 @@ jobs:
     cleanup:
         permissions:
             actions: write
-        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.0.0 # v5.0.0
+        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.0.1 # v5.0.1
 ```
 
 ## Scope
@@ -751,7 +751,7 @@ job reads.
 
 **Versioning note:** examples in this README, the per-action/per-workflow docs
 and [docs/examples/](docs/examples/README.md) pin the exact release they were
-checked against (`@v5.0.0 # v5.0.0`). A major tag such as `@v5` floats to the
+checked against (`@v5.0.1 # v5.0.1`). A major tag such as `@v5` floats to the
 latest release of that major and `@main` can change without a deprecation
 window — pin to an exact `vX.Y.Z` tag or a full commit SHA when you need
 reproducibility.

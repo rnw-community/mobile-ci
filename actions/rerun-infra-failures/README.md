@@ -84,7 +84,7 @@ jobs:
             contents: read
             pull-requests: read
         steps:
-            - uses: rnw-community/mobile-ci/actions/rerun-infra-failures@v5.0.0 # v5.0.0
+            - uses: rnw-community/mobile-ci/actions/rerun-infra-failures@v5.0.1 # v5.0.1
               with:
                   run-id: ${{ github.event.workflow_run.id }}
 ```

@@ -30,7 +30,7 @@ wrong compiler.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.0.0 # v5.0.0
+- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.0.1 # v5.0.1
   id: xcode
   with:
       version: '26.4.1'
