@@ -19,7 +19,7 @@ on the farm require `simlock-token` to lease devices. The warm-up in
 `EXPO_TOKEN` or store signing credentials.
 
 **Released.** Exact `vX.Y.Z` tags are published, plus a floating major tag
-per major (`v5` is current, at `v5.0.0`; `v4` stays frozen at `v4.20.0`, `v3` at `v3.3.2`,
+per major (`v5` is current, at `v5.0.0`; `v4` stays frozen at `v4.20.1`, `v3` at `v3.3.2`,
 `v2` at `v2.3.0` and `v1` at `v1.23.1`) that
 moves with the latest release of that major — pin to an exact tag or a full
 commit SHA for reproducibility, or `@v5` to float. See
@@ -192,6 +192,11 @@ Removed actions: `run-maestro-ios`, `run-maestro-android`, `run-maestro-android-
 
 ## What changed in v4.x
 
+- **v4.20.1** — `native-publish.yml` records iOS store builds submitted from a fleet Mac:
+  each target reports its submission as a job output, not as an artifact that a runner
+  with a local artifact store keeps to itself. The run now fails and names every target
+  without a reported submission. New limit: at most 16 targets per platform in one call;
+  split a longer list into calls with distinct `record-scope`s.
 - **v4.20.0** — bun as a package manager: every reusable workflow that installs JS
   dependencies resolves `bun` from the `package-manager` input, the root `package.json`
   (`devEngines.packageManager` or `packageManager`) or a lone `bun.lock` / `bun.lockb`,
