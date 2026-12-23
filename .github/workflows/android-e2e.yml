@@ -471,8 +471,8 @@ on:
                 required: false
             e2e-secrets-env:
                 description: >-
-                    Masked newline-separated KEY=VALUE entries (one line each, no
-                    multi-line values) exported to the e2e job's environment. For
+                    Masked newline-separated KEY=VALUE entries (KEY<<DELIMITER for
+                    a multi-line value) exported to the e2e job's environment. For
                     test-user passwords and the credentials a suite uses to prepare
                     the backend under test.
                 required: false
@@ -506,9 +506,6 @@ jobs:
     detect:
         name: Detect affected packages
         runs-on: ${{ fromJSON(inputs.control-runner-labels) }}
-        permissions:
-            contents: read
-            actions: read
         outputs:
             affected: ${{ steps.affected.outputs.affected }}
             forced: ${{ steps.affected.outputs.forced }}
@@ -1105,7 +1102,6 @@ jobs:
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
-                  allow-multiline: false
             - name: Run the e2e suite
               id: run
               uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.0 # v5.0.0

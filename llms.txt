@@ -7,7 +7,8 @@
 > (EAS-free GitHub Release previews or EAS Update).
 
 Pin `@v5.0.0 # v5.0.0` (or a full commit SHA); `v5` floats on the current
-major. The test pipelines need no secrets. Every calling job needs a
+major. The e2e workflows and farm captures need the `simlock-token` secret.
+Every calling job needs a
 `permissions:` block granting what the called workflow's jobs request — see
 docs/examples/README.md. Start from the complete, CI-checked examples, then read
 `docs/workflows/<name>.md` for every workflow you wire.

@@ -804,8 +804,8 @@ on:
                 required: false
             e2e-secrets-env:
                 description: >-
-                    Masked newline-separated KEY=VALUE entries (one line each, no
-                    multi-line values) exported to the capture jobs' environment.
+                    Masked newline-separated KEY=VALUE entries (KEY<<DELIMITER for
+                    a multi-line value) exported to the capture jobs' environment.
                     For test-user passwords and the credentials a capture uses to
                     prepare the backend under test.
                 required: false
@@ -2120,7 +2120,6 @@ jobs:
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
-                  allow-multiline: false
             - name: Install the e2e project
               shell: bash
               working-directory: ${{ inputs.e2e-dir }}
@@ -2349,7 +2348,6 @@ jobs:
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
-                  allow-multiline: false
             - name: Install the e2e project
               shell: bash
               working-directory: ${{ inputs.e2e-dir }}
@@ -2601,7 +2599,6 @@ jobs:
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
-                  allow-multiline: false
 
             - name: redroid-container (start)
               id: redroid

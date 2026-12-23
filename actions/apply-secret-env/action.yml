@@ -4,8 +4,8 @@ description: >-
   ::add-mask:: before anything else can print it, and exports them to the job
   through $GITHUB_ENV with a random delimiter no value can collide with. Fails
   closed on a malformed entry without echoing it. Emits a SHA-256 digest of the
-  entries for anything that must change when a value rotates; only the
-  job-local lines output (allow-multiline false) carries values.
+  entries for anything that must change when a value rotates. No output carries
+  a value.
 inputs:
   env:
     description: >-
@@ -23,18 +23,6 @@ inputs:
     description: Append every entry to $GITHUB_ENV for the rest of the job.
     required: false
     default: 'true'
-  allow-multiline:
-    description: >-
-      Accept `KEY<<DELIMITER` entries. Set false where every value has to fit
-      on one line, such as a CLI argument; `lines` is only written then.
-    required: false
-    default: 'true'
-  append-to:
-    description: >-
-      Non-secret lines the `lines` output starts with, passed through
-      unchanged. With no entries in env, `lines` is exactly this value.
-    required: false
-    default: ''
 outputs:
   digest:
     description: >-
@@ -42,12 +30,6 @@ outputs:
       empty when env is empty. Safe to log and to fold into a cache or native
       key: it changes whenever a value does and reveals none of them.
     value: ${{ steps.apply.outputs.digest }}
-  lines:
-    description: >-
-      append-to followed by every entry as one KEY=VALUE line, for an input
-      that takes the merged list (masked, so only usable inside this job).
-      Written only when allow-multiline is false.
-    value: ${{ steps.apply.outputs.lines }}
   names:
     description: >-
       Newline-separated names of the entries, never their values - for a step
@@ -66,17 +48,11 @@ runs:
         SECRET_ENV: ${{ inputs.env }}
         SECRET_LABEL: ${{ inputs.label }}
         EXPORT_ENV: ${{ inputs.export }}
-        ALLOW_MULTILINE: ${{ inputs.allow-multiline }}
-        APPEND_TO: ${{ inputs.append-to }}
       run: |
         set -euo pipefail
         case "$EXPORT_ENV" in
           true|false) ;;
           *) echo "::error::export must be 'true' or 'false'."; exit 1 ;;
-        esac
-        case "$ALLOW_MULTILINE" in
-          true|false) ;;
-          *) echo "::error::allow-multiline must be 'true' or 'false'."; exit 1 ;;
         esac
 
         sha256_stdin() {
@@ -167,10 +143,6 @@ runs:
                 && ! grep -q '[^A-Za-z0-9_]' <<EOF; then
         $candidate_delimiter
         EOF
-                if [ "$ALLOW_MULTILINE" != 'true' ]; then
-                  echo "::error::${SECRET_LABEL} line ${line_number} starts a multi-line value, which this input cannot take; every value here has to fit on one KEY=VALUE line."
-                  exit 1
-                fi
                 heredoc_name="$candidate_name"
                 heredoc_delimiter="$candidate_delimiter"
                 continue
@@ -216,7 +188,6 @@ runs:
           printf '%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter" >> "$file"
         }
 
-        merged="$APPEND_TO"
         exec 3< "$names"
         exec 4< "$values"
         while IFS= read -r name <&3; do
@@ -224,20 +195,12 @@ runs:
           if [ "$EXPORT_ENV" = 'true' ]; then
             write_entry "$GITHUB_ENV" "$name" "$value"
           fi
-          if [ -n "$merged" ]; then
-            merged="${merged%$'\n'}"$'\n'"${name}=${value}"
-          else
-            merged="${name}=${value}"
-          fi
         done
         exec 3<&- 4<&-
 
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
         echo "count=$count" >> "$GITHUB_OUTPUT"
         write_entry "$GITHUB_OUTPUT" names "$(cat "$names")"
-        if [ "$ALLOW_MULTILINE" = 'false' ]; then
-          write_entry "$GITHUB_OUTPUT" lines "$merged"
-        fi
         if [ "$count" -gt 0 ]; then
           echo "${SECRET_LABEL}: ${count} masked entr$([ "$count" -eq 1 ] && echo y || echo ies)$([ "$EXPORT_ENV" = 'true' ] && echo ' exported to the job environment' || true)."
         fi

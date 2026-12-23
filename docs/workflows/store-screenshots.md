@@ -885,7 +885,7 @@ always()` (or `!cancelled()`) to see a `failed` result:
 | `ASC_ISSUER_ID`       | with `asc-dedupe-screenshots` | App Store Connect API issuer ID (UUID) for the dedupe gate's JWT. |
 | `EAS_EXTRA_ENV`       | no       | Newline-separated `KEY=VALUE` pairs of secret env appended to `$GITHUB_ENV` at the start of the upload job, each value masked before being written - parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md), the same parser as `native-publish.yml`'s `EAS_EXTRA_ENV`. |
 | `build-secrets-env`   | no       | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported after `build-env` in both plan/repack legs and the `build-ios`/`build-android` jobs, parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md). Only a SHA-256 digest enters the native key, never a value, so the warm-up must be passed the same secret. See [ios-e2e.md](ios-e2e.md#secrets). |
-| `e2e-secrets-env` | no | Masked `KEY=VALUE` entries, one line each, exported to the capture jobs' environment. A capture job uploads only screenshots. |
+| `e2e-secrets-env` | no | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported to the capture jobs' environment. A capture job uploads only screenshots. |
 | `simlock-token` | iOS or `android-driver: simlock` | simlock agent token (`SIMLOCK_TOKEN`) the e2e capture leases devices with. Reaches only the e2e capture job's run and lease-release steps. A call that needs it and lacks it fails in `validate-manifest`. |
 
 Unlike `native-publish.yml`, none of these secrets are hard-required even

@@ -84,11 +84,16 @@ elif mode == 'native-key':
         problems.append('a build secret reaches extra-env, which exports its value into the fingerprint evaluation')
 
 elif mode == 'capture-steps':
-    jobs = load('store-screenshots.yml')['jobs']
-    for job_id in ('capture-ios', 'capture-android', 'capture-android-e2e'):
-        applied = [s.get('with') or {} for s in jobs[job_id]['steps'] if str(s.get('uses', '')).startswith(APPLY) and 'e2e-secrets-env' in str(s.get('with'))]
-        if len(applied) != 1 or applied[0].get('allow-multiline') is not False:
-            problems.append(f'store-screenshots.yml:{job_id}: e2e-secrets-env is not applied once, single-line')
+    for name, job_ids in {
+        'ios-e2e.yml': ('e2e',),
+        'android-e2e.yml': ('e2e',),
+        'store-screenshots.yml': ('capture-ios', 'capture-android', 'capture-android-e2e'),
+    }.items():
+        jobs = load(name)['jobs']
+        for job_id in job_ids:
+            applied = [s for s in jobs[job_id]['steps'] if str(s.get('uses', '')).startswith(APPLY) and (s.get('with') or {}).get('env') == '${{ secrets.e2e-secrets-env }}']
+            if len(applied) != 1:
+                problems.append(f'{name}:{job_id}: e2e-secrets-env is not applied exactly once')
 
 elif mode == 'containment':
     for name in sorted(os.listdir(root)):
@@ -149,7 +154,7 @@ run_case 'every workflow that builds or tests declares its secrets, all optional
 run_case 'every expo-base-plan call is handed build-secrets-env' plan-calls
 run_case 'every job that applies build-env applies build-secrets-env right after it' build-jobs
 run_case 'only the build secrets digest, never a value, reaches the native key' native-key
-run_case 'each capture job applies e2e-secrets-env once, single-line' capture-steps
+run_case 'each e2e and capture job applies e2e-secrets-env exactly once' capture-steps
 run_case 'no secret reaches a run: body, a job output, an artifact upload or a plain input' containment
 run_case 'EAS_EXTRA_ENV is parsed by the shared action, not a copy of it' eas-extra-env
 run_case 'every native-publish/dev-release job that installs (the plan job too) applies EAS_EXTRA_ENV first' eas-install

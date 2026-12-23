@@ -292,16 +292,6 @@
             "type": "string",
             "description": "Optional workspace JS build command run at repo root before the native build."
         },
-        "cache-profile": {
-            "type": "string",
-            "default": "ios-native-v1",
-            "description": "Cache-key prefix distinguishing this consumer/app (iOS build job)."
-        },
-        "android-cache-profile": {
-            "type": "string",
-            "default": "android-native-v1",
-            "description": "Cache-key prefix distinguishing this consumer/app (Android build job)."
-        },
         "android-gradle-task": {
             "type": "string",
             "default": "assembleRelease"
@@ -310,10 +300,11 @@
             "type": "string",
             "description": "Extra whitespace-split arguments appended after android-gradle-task."
         },
-        "repack-on-hit": {
-            "type": "boolean",
-            "default": false,
-            "description": "On a native-app-cache hit, repack a fresh JS bundle into the cached shell."
+        "build-strategy": {
+            "type": "string",
+            "enum": ["auto", "repack", "native"],
+            "default": "auto",
+            "description": "How the captures get their app: repack the published base, or compile it."
         },
         "rct-use-prebuilt-rncore": {
             "type": "boolean",
