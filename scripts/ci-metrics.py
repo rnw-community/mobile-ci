@@ -191,8 +191,9 @@ def is_infra(job, annotations):
         return True
     failures = [a for a in annotations
                 if a.get('annotation_level', 'failure') == 'failure' and (a.get('message') or a.get('title'))]
-    infra = [any(pattern.search(a.get('message', '') + ' ' + a.get('title', '')) for pattern in INFRA_PATTERNS) for a in failures]
     outage = [bool(ARTIFACT_OUTAGE.search(a.get('message', ''))) for a in failures]
+    infra = [not down and any(pattern.search(a.get('message', '') + ' ' + a.get('title', '')) for pattern in INFRA_PATTERNS)
+             for down, a in zip(outage, failures)]
     return any(infra + outage) and all(
         hit or down or (any(infra) and EXIT_LINE.fullmatch(a.get('message', '').strip()))
         for hit, down, a in zip(infra, outage, failures))

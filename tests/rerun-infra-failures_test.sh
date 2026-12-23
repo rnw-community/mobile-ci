@@ -85,6 +85,13 @@ if assert_equals test-failure "$(step_output "$workspace" decision)" decision \
     pass_case
 fi
 
+case_start 'an artifact outage that words itself as a network error does not excuse a failed suite either'
+scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Process completed with exit code 1.^^Failed to CreateArtifact: Failed to make request after 5 attempts: Failed request: (504) Gateway Timeout: upstream connection timed out"
+classify
+if assert_equals test-failure "$(step_output "$workspace" decision)" decision; then
+    pass_case
+fi
+
 case_start 'a named infrastructure failure whose report upload also hit a 5xx stays infra'
 scenario "$FAILED" "1|Android E2E / E2E suite (e2e)|failure|Process completed with exit code 1.^^Infrastructure failure: the farm still had 0 free android devices^^Failed to CreateArtifact: Failed to make request after 5 attempts: Failed request: (503) Service Unavailable"
 classify
