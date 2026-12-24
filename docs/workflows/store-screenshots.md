@@ -274,7 +274,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.2 # v5.0.2
         with:
             control-runner-labels: '["self-hosted","linux"]'
             config-path: .github/store-screenshots.config.json
@@ -448,7 +448,7 @@ JSON-in-YAML string blobs through `with:`. Point `config-path` at it:
 ```yaml
 jobs:
     screenshots:
-        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.2 # v5.0.2
         with:
             config-path: .github/store-screenshots.config.json
             e2e-dir: e2e
@@ -651,7 +651,7 @@ The caller keeps the runner pools, e2e project and simlock connection inline.
 # before: 72-line caller, 49 lines of `with:`
 jobs:
     screenshots:
-        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.2 # v5.0.2
         with:
             ios-target: >-
                 {"name":"production","appDir":"packages/app","workspace":"suuudokuuu.xcworkspace", ...}
@@ -671,7 +671,7 @@ jobs:
 # after: config file plus runner and simlock inputs
 jobs:
     screenshots:
-        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.2 # v5.0.2
         with:
             config-path: .github/store-screenshots.config.json
             e2e-dir: e2e
@@ -932,7 +932,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.2 # v5.0.2
 ```
 
 - `contents: read` — checkout.
@@ -964,7 +964,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.2 # v5.0.2
         with:
             ios-target: >-
                 {"name":"app","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}
@@ -998,7 +998,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/store-screenshots.yml@v5.0.2 # v5.0.2
         with:
             call-scope: brand-a
             ios-target: >-

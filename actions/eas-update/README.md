@@ -94,7 +94,7 @@ action reads `npx expo config` for the project id, `updates.url` and slug.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/eas-update@v5.0.1 # v5.0.1
+- uses: rnw-community/mobile-ci/actions/eas-update@v5.0.2 # v5.0.2
   id: update
   with:
       app-dir: apps/mobile

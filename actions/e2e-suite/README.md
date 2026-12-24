@@ -97,7 +97,7 @@ stdin, never on its command line.
 ```yaml
 - name: Run the e2e suite
   id: run
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.1 # v5.0.1
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.2 # v5.0.2
   with:
       mode: run
       platform: android
@@ -111,7 +111,7 @@ stdin, never on its command line.
       simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
 - name: Release the devices the suite left leased
   if: ${{ always() && steps.run.outcome != 'skipped' }}
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.1 # v5.0.1
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.2 # v5.0.2
   with:
       mode: release
       platform: android

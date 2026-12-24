@@ -43,13 +43,13 @@ never rewrites the same key.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.0.1 # v5.0.1
+- uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.0.2 # v5.0.2
   id: xcode
   with:
       version: '26.4.1'
       build: '17E202'
 
-- uses: rnw-community/mobile-ci/actions/swift-test@v5.0.1 # v5.0.1
+- uses: rnw-community/mobile-ci/actions/swift-test@v5.0.2 # v5.0.2
   with:
       toolchain: ${{ steps.xcode.outputs.toolchain-key }}
       package-path: .
