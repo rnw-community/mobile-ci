@@ -313,8 +313,9 @@ describe('leaseIdForUdid', () => {
 
     it("never takes another slot's lease or asks the farm when the run did not lease the device for this slot", async () => {
         const env = pool({ deviceId: 'emulator-5592', leaseId: 'L1' }, { deviceId: 'emulator-5594', leaseId: 'L2' }, { deviceId: 'emulator-5554' });
-        await assert.rejects(leaseIdForUdid(api, 'emulator-5592', 'e2e-android-1', env), { message: 'no simlock lease of this run holds emulator-5592 (session e2e-android-1)' });
-        await assert.rejects(leaseIdForUdid(api, 'emulator-5554', undefined, env), { message: 'no simlock lease of this run holds emulator-5554' });
+        await assert.rejects(leaseIdForUdid(api, 'emulator-5592', 'e2e-android-1', env), { message: 'no simlock lease of this run or token holds emulator-5592 (session e2e-android-1)' });
+        await assert.rejects(leaseIdForUdid(api, 'emulator-5554', undefined, env), { message: 'no simlock lease of this run or token holds emulator-5554' });
+        await assert.rejects(leaseIdForUdid(api, 'emulator-5592', 'no-slot', env), { message: 'no simlock lease of this run or token holds emulator-5592 (session no-slot)' });
         assert.equal(requests.length, 0);
     });
 
@@ -325,7 +326,7 @@ describe('leaseIdForUdid', () => {
 
     it('fails closed when no lease, or more than one lease, of the token holds the device', async () => {
         answers.push(list());
-        await assert.rejects(leaseIdForUdid(api, 'U-1', undefined, {}), { message: 'no simlock lease of this token holds U-1 (0 leases)' });
+        await assert.rejects(leaseIdForUdid(api, 'U-1', undefined, {}), { message: 'no simlock lease of this run or token holds U-1' });
         answers.push(list('L1', 'L2'), lease('L1', 'emulator-5592'), lease('L2', 'emulator-5592'));
         await assert.rejects(leaseIdForUdid(api, 'emulator-5592', 'e2e-android-0', {}), { message: /^2 simlock leases hold a device called emulator-5592 \(L1, L2\)/ });
     });

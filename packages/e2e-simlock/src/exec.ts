@@ -59,7 +59,7 @@ const answered = (api: SimlockApi, path: string, init?: RequestInit): Promise<st
         cause => TRANSIENT.test(String(cause))
     );
 
-/** `@e2e-dev/mobile` leaves each target's devices in its workers' environment under this prefix, one entry per worker slot. */
+/** `@e2e-dev/mobile` leaves the target's devices in its workers' environment under this prefix, one entry per worker slot. */
 const RUN_DEVICES_PREFIX = 'E2E_AGENT_DEVICE_POOL_';
 
 /**
@@ -67,15 +67,13 @@ const RUN_DEVICES_PREFIX = 'E2E_AGENT_DEVICE_POOL_';
  * one is given; undefined outside a run's worker.
  */
 function runLeases(udid: string, session: string | undefined, env: NodeJS.ProcessEnv): string[] | undefined {
-    const slot = /-(\d+)$/.exec(session ?? '')?.[1];
-    const tables = Object.keys(env).filter(name => name.startsWith(RUN_DEVICES_PREFIX));
-    if (tables.length === 0) {
+    const devices = Object.entries(env).find(([name]) => name.startsWith(RUN_DEVICES_PREFIX))?.[1];
+    if (devices === undefined) {
         return undefined;
     }
-    return tables.flatMap(name =>
-        (JSON.parse(env[name]!) as { deviceId?: string; leaseId?: string }[]).flatMap(({ deviceId, leaseId }, index) =>
-            deviceId === udid && leaseId !== undefined && (slot === undefined || index === Number(slot)) ? [leaseId] : []
-        )
+    const slot = Number(/-(\d+)$/.exec(session ?? '')?.[1]);
+    return (JSON.parse(devices) as { deviceId?: string; leaseId?: string }[]).flatMap(({ deviceId, leaseId }, index) =>
+        deviceId === udid && leaseId !== undefined && (session === undefined || index === slot) ? [leaseId] : []
     );
 }
 
@@ -95,9 +93,6 @@ async function farmLeases(api: SimlockApi, udid: string): Promise<string[]> {
             return lease?.address === udid || lease?.udid === udid ? [id] : [];
         })
     );
-    if (ids.flat().length === 0) {
-        throw new Error(`no simlock lease of this token holds ${udid} (${leases.length} leases)`);
-    }
     return ids.flat();
 }
 
@@ -109,7 +104,7 @@ async function farmLeases(api: SimlockApi, udid: string): Promise<string[]> {
 export async function leaseIdForUdid(api: SimlockApi, udid: string, session?: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
     const ids = runLeases(udid, session, env) ?? (await farmLeases(api, udid));
     if (ids.length === 0) {
-        throw new Error(`no simlock lease of this run holds ${udid}${session === undefined ? '' : ` (session ${session})`}`);
+        throw new Error(`no simlock lease of this run or token holds ${udid}${session === undefined ? '' : ` (session ${session})`}`);
     }
     if (ids.length > 1) {
         throw new Error(`${ids.length} simlock leases hold a device called ${udid} (${ids.join(', ')}): in a run, device.unstable_raw.session as the third argument says which is meant`);
