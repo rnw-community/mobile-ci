@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { randomBytes } from 'node:crypto';
 
-import { bindingsVariable, encodeBindings } from '../node_modules/@e2e-dev/mobile/dist/bindings.js';
 import { drop, E2E_DROP_APP, exec, leaseIdForUdid, mustExec, simlockApiFromEnv } from '../src/exec.ts';
 import { configureTransfers, transfer } from '../src/transfers.ts';
 
@@ -295,7 +294,7 @@ describe('leaseIdForUdid', () => {
     const android = (id: string, address: string) => () => new Response(JSON.stringify({ lease: { id, address, udid: `avd-${id}` } }));
     const ios = (id: string, udid: string) => () => new Response(JSON.stringify({ lease: { id, udid } }));
     const list = (...ids: string[]) => () => new Response(JSON.stringify({ leases: ids.map(id => ({ id })) }));
-    const pool = (...bindings: Parameters<typeof encodeBindings>[0]) => ({ [bindingsVariable('android')]: encodeBindings(bindings) });
+    const pool = (...bindings: object[]) => ({ E2E_AGENT_DEVICE_POOL_ANDROID_01234567: JSON.stringify(bindings) });
 
     it("takes the worker slot's own lease from the run, when two farm workers gave it emulators of the same serial", async () => {
         const env = pool({ deviceId: 'emulator-5592', leaseId: 'L1' }, { deviceId: 'emulator-5592', leaseId: 'L2' }, { deviceId: 'emulator-5594', leaseId: 'L3' });
