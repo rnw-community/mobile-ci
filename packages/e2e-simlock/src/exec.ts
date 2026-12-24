@@ -102,12 +102,16 @@ async function farmLeases(api: SimlockApi, udid: string): Promise<string[]> {
  * which names the worker slot. Outside a run the farm is asked. Rejects when no lease or more than one matches.
  */
 export async function leaseIdForUdid(api: SimlockApi, udid: string, session?: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+    if (!udid) {
+        throw new Error('leaseIdForUdid needs a device id');
+    }
     const ids = runLeases(udid, session, env) ?? (await farmLeases(api, udid));
     if (ids.length === 0) {
         throw new Error(`no simlock lease of this run or token holds ${udid}${session === undefined ? '' : ` (session ${session})`}`);
     }
     if (ids.length > 1) {
-        throw new Error(`${ids.length} simlock leases hold a device called ${udid} (${ids.join(', ')}): in a run, device.unstable_raw.session as the third argument says which is meant`);
+        const hint = session === undefined ? ': in a run, device.unstable_raw.session as the third argument says which is meant' : '';
+        throw new Error(`${ids.length} simlock leases hold a device called ${udid} (${ids.join(', ')})${hint}`);
     }
     return ids[0]!;
 }

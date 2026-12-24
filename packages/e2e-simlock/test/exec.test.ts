@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { randomBytes } from 'node:crypto';
 
+import { bindingsVariable, encodeBindings } from '../node_modules/@e2e-dev/mobile/dist/bindings.js';
 import { drop, E2E_DROP_APP, exec, leaseIdForUdid, mustExec, simlockApiFromEnv } from '../src/exec.ts';
 import { configureTransfers, transfer } from '../src/transfers.ts';
 
@@ -291,9 +292,10 @@ describe('drop', () => {
 });
 
 describe('leaseIdForUdid', () => {
-    const lease = (id: string, address: string) => () => new Response(JSON.stringify({ lease: { id, address, udid: address } }));
+    const android = (id: string, address: string) => () => new Response(JSON.stringify({ lease: { id, address, udid: `avd-${id}` } }));
+    const ios = (id: string, udid: string) => () => new Response(JSON.stringify({ lease: { id, udid } }));
     const list = (...ids: string[]) => () => new Response(JSON.stringify({ leases: ids.map(id => ({ id })) }));
-    const pool = (...bindings: object[]) => ({ E2E_AGENT_DEVICE_POOL_ANDROID_01234567: JSON.stringify(bindings) });
+    const pool = (...bindings: Parameters<typeof encodeBindings>[0]) => ({ [bindingsVariable('android')]: encodeBindings(bindings) });
 
     it("takes the worker slot's own lease from the run, when two farm workers gave it emulators of the same serial", async () => {
         const env = pool({ deviceId: 'emulator-5592', leaseId: 'L1' }, { deviceId: 'emulator-5592', leaseId: 'L2' }, { deviceId: 'emulator-5594', leaseId: 'L3' });
@@ -320,15 +322,21 @@ describe('leaseIdForUdid', () => {
     });
 
     it('asks the farm outside a run, by the exact id, and skips a lease that ended meanwhile', async () => {
-        answers.push(list('L1', 'L2', 'L3'), lease('L1', 'emulator-55880'), () => new Response('{"code":"UNKNOWN_LEASE"}', { status: 404 }), lease('L3', 'emulator-5588'));
+        answers.push(list('L1', 'L2', 'L3'), android('L1', 'emulator-55880'), () => new Response('{"code":"UNKNOWN_LEASE"}', { status: 404 }), android('L3', 'emulator-5588'));
         assert.equal(await leaseIdForUdid(api, 'emulator-5588', undefined, {}), 'L3');
     });
 
     it('fails closed when no lease, or more than one lease, of the token holds the device', async () => {
         answers.push(list());
         await assert.rejects(leaseIdForUdid(api, 'U-1', undefined, {}), { message: 'no simlock lease of this run or token holds U-1' });
-        answers.push(list('L1', 'L2'), lease('L1', 'emulator-5592'), lease('L2', 'emulator-5592'));
-        await assert.rejects(leaseIdForUdid(api, 'emulator-5592', 'e2e-android-0', {}), { message: /^2 simlock leases hold a device called emulator-5592 \(L1, L2\)/ });
+        answers.push(list('L1', 'L2'), android('L1', 'emulator-5592'), android('L2', 'emulator-5592'));
+        await assert.rejects(leaseIdForUdid(api, 'emulator-5592', 'e2e-android-0', {}), { message: '2 simlock leases hold a device called emulator-5592 (L1, L2)' });
+    });
+
+    it('refuses a missing device id, which an iOS lease without an address would match', async () => {
+        await assert.rejects(leaseIdForUdid(api, undefined as unknown as string, undefined, {}), { message: 'leaseIdForUdid needs a device id' });
+        await assert.rejects(leaseIdForUdid(api, '', undefined, {}), { message: 'leaseIdForUdid needs a device id' });
+        assert.equal(requests.length, 0);
     });
 
     it('asks again when a tunnel cut drops the lease list or a lease read, and not on an answered error', async () => {
@@ -339,7 +347,7 @@ describe('leaseIdForUdid', () => {
         answers.push(() => {
             throw new TypeError('terminated');
         });
-        answers.push(lease('L1', 'U-1'));
+        answers.push(ios('L1', 'U-1'));
         assert.equal(await leaseIdForUdid(api, 'U-1', undefined, {}), 'L1');
         assert.equal(requests.length, 4);
         answers.push(() => new Response('nope', { status: 403 }));
