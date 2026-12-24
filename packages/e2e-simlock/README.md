@@ -252,9 +252,17 @@ per lease.
 import { leaseIdForUdid, mustExec, simlockApiFromEnv } from '@mobile-ci/e2e-simlock/exec';
 
 const api = simlockApiFromEnv();
-const lease = await leaseIdForUdid(api, device.id);
+const { deviceId, session } = device.unstable_raw;
+const lease = await leaseIdForUdid(api, deviceId, session);
 await mustExec(api, lease, ['shell', 'pm', 'clear', 'com.example.app']);
 ```
+
+Pass the session to `leaseIdForUdid()`. An emulator serial such as `emulator-5554` is
+unique on one farm worker only, so a run with several Android workers can hold two
+devices of the same serial. The session name ends with the worker slot, which says
+which of them is this test's. Inside a run the lease comes from what the engine left in
+the worker's environment, with no request to the farm. Outside one, the farm's leases are
+compared by the exact id. When more than one lease matches, the call rejects.
 
 On iOS, the E2EDrop file helpers `writeFile()`, `untar()`, `drop()` and `mustDrop()`
 move files onto the simulator. macOS 26 refuses `simctl spawn` of host tools, and the

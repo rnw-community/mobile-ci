@@ -291,27 +291,51 @@ describe('drop', () => {
 });
 
 describe('leaseIdForUdid', () => {
-    it('finds the lease holding the device, and fails closed when none does', async () => {
-        answers.push(() => new Response(JSON.stringify({ leases: [{ id: 'L1' }, { id: 'L2', deviceKey: 'android:mobile:emulator-5588' }] })));
-        answers.push(() => new Response('{"id":"L1","deviceKey":"android:mobile:emulator-5586"}'));
-        assert.equal(await leaseIdForUdid(api, 'emulator-5588'), 'L2');
-        answers.push(() => new Response(JSON.stringify({ leases: [] })));
-        await assert.rejects(leaseIdForUdid(api, 'U-1'), { message: 'no simlock lease of this token holds U-1 (0 leases)' });
+    const lease = (id: string, address: string) => () => new Response(JSON.stringify({ lease: { id, address, udid: address } }));
+    const list = (...ids: string[]) => () => new Response(JSON.stringify({ leases: ids.map(id => ({ id })) }));
+    const pool = (...bindings: object[]) => ({ E2E_AGENT_DEVICE_POOL_ANDROID_01234567: JSON.stringify(bindings) });
+
+    it("takes the worker slot's own lease from the run, when two farm workers gave it emulators of the same serial", async () => {
+        const env = pool({ deviceId: 'emulator-5592', leaseId: 'L1' }, { deviceId: 'emulator-5592', leaseId: 'L2' }, { deviceId: 'emulator-5594', leaseId: 'L3' });
+        assert.equal(await leaseIdForUdid(api, 'emulator-5592', 'e2e-android-0', env), 'L1');
+        assert.equal(await leaseIdForUdid(api, 'emulator-5592', 'e2e-android-1', env), 'L2');
+        assert.equal(await leaseIdForUdid(api, 'emulator-5594', undefined, env), 'L3');
+        assert.equal(requests.length, 0);
+    });
+
+    it('fails closed when the run holds the serial twice and the session does not say which', async () => {
+        const env = pool({ deviceId: 'emulator-5592', leaseId: 'L1' }, { deviceId: 'emulator-5592', leaseId: 'L2' });
+        await assert.rejects(leaseIdForUdid(api, 'emulator-5592', undefined, env), {
+            message: '2 simlock leases hold a device called emulator-5592 (L1, L2): pass device.unstable_raw.session as the third argument'
+        });
+        assert.equal(requests.length, 0);
+    });
+
+    it('asks the farm outside a run, by the exact id, and skips a lease that ended meanwhile', async () => {
+        answers.push(list('L1', 'L2', 'L3'), lease('L1', 'emulator-55880'), () => new Response('{"code":"UNKNOWN_LEASE"}', { status: 404 }), lease('L3', 'emulator-5588'));
+        assert.equal(await leaseIdForUdid(api, 'emulator-5588', undefined, { E2E_AGENT_DEVICE_POOL_X: 'not json' }), 'L3');
+    });
+
+    it('fails closed when no lease, or more than one lease, of the token holds the device', async () => {
+        answers.push(list());
+        await assert.rejects(leaseIdForUdid(api, 'U-1', undefined, {}), { message: 'no simlock lease of this token holds U-1 (0 leases)' });
+        answers.push(list('L1', 'L2'), lease('L1', 'emulator-5592'), lease('L2', 'emulator-5592'));
+        await assert.rejects(leaseIdForUdid(api, 'emulator-5592', 'e2e-android-0', {}), { message: /^2 simlock leases hold a device called emulator-5592 \(L1, L2\)/ });
     });
 
     it('asks again when a tunnel cut drops the lease list or a lease read, and not on an answered error', async () => {
         answers.push(() => {
             throw new TypeError('fetch failed');
         });
-        answers.push(() => new Response(JSON.stringify({ leases: [{ id: 'L1' }] })));
+        answers.push(list('L1'));
         answers.push(() => {
             throw new TypeError('terminated');
         });
-        answers.push(() => new Response('{"id":"L1","deviceKey":"ios:mobile:U-1"}'));
-        assert.equal(await leaseIdForUdid(api, 'U-1'), 'L1');
+        answers.push(lease('L1', 'U-1'));
+        assert.equal(await leaseIdForUdid(api, 'U-1', undefined, {}), 'L1');
         assert.equal(requests.length, 4);
         answers.push(() => new Response('nope', { status: 403 }));
-        await assert.rejects(leaseIdForUdid(api, 'U-1'), { message: 'simlock GET /v1/leases answered 403: nope' });
+        await assert.rejects(leaseIdForUdid(api, 'U-1', undefined, {}), { message: 'simlock GET /v1/leases answered 403: nope' });
         assert.equal(requests.length, 5);
     });
 });

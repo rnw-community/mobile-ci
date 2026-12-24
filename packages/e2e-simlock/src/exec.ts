@@ -59,19 +59,69 @@ const answered = (api: SimlockApi, path: string, init?: RequestInit): Promise<st
         cause => TRANSIENT.test(String(cause))
     );
 
-/** The simlock lease of this token that holds the device with this id (a simulator UDID or an emulator serial). */
-export async function leaseIdForUdid(api: SimlockApi, udid: string): Promise<string> {
-    const body = JSON.parse(await answered(api, '/v1/leases')) as { leases: Record<string, unknown>[] };
-    for (const lease of body.leases) {
-        if (JSON.stringify(lease).includes(udid)) {
-            return String(lease.id);
+/** `@e2e-dev/mobile` leaves each target's devices in its workers' environment under this prefix, one entry per worker slot. */
+const RUN_DEVICES_PREFIX = 'E2E_AGENT_DEVICE_POOL_';
+
+/** The leases of this run that hold the device: narrowed to the session's worker slot, the number it ends with, when one is given. */
+function runLeases(udid: string, session: string | undefined, env: NodeJS.ProcessEnv): string[] {
+    const slot = /-(\d+)$/.exec(session ?? '')?.[1];
+    const ids = new Set<string>();
+    for (const [name, raw] of Object.entries(env)) {
+        if (!name.startsWith(RUN_DEVICES_PREFIX) || raw === undefined) {
+            continue;
         }
-        const detail = await answered(api, `/v1/leases/${String(lease.id)}`);
-        if (detail.includes(udid)) {
-            return String(lease.id);
+        let devices: unknown;
+        try {
+            devices = JSON.parse(raw);
+        } catch {
+            continue;
+        }
+        for (const [index, device] of (Array.isArray(devices) ? devices : []).entries()) {
+            if (device?.deviceId === udid && typeof device.leaseId === 'string' && (slot === undefined || index === Number(slot))) {
+                ids.add(device.leaseId);
+            }
         }
     }
-    throw new Error(`no simlock lease of this token holds ${udid} (${body.leases.length} leases)`);
+    return [...ids];
+}
+
+/** The leases of this token that hold the device, by the farm's own records; a lease that ended since the list holds nothing. */
+async function farmLeases(api: SimlockApi, udid: string): Promise<{ ids: string[]; total: number }> {
+    const { leases } = JSON.parse(await answered(api, '/v1/leases')) as { leases: { id: string }[] };
+    const ids = await Promise.all(
+        leases.map(async ({ id }) => {
+            const path = `/v1/leases/${id}`;
+            const text = await answered(api, path).catch((cause: unknown) => {
+                if (String(cause).includes(`GET ${path} answered 404`)) {
+                    return '{}';
+                }
+                throw cause;
+            });
+            const { lease } = JSON.parse(text) as { lease?: { address?: string; udid?: string } };
+            return lease?.address === udid || lease?.udid === udid ? [id] : [];
+        })
+    );
+    return { ids: ids.flat(), total: leases.length };
+}
+
+/**
+ * The simlock lease that holds the device with this id (a simulator UDID or an emulator serial). A serial is unique
+ * on one farm worker only, so one run can hold two emulators of the same serial: pass `device.unstable_raw.session`,
+ * which names the worker slot. Outside a run the farm is asked. Rejects when no lease or more than one matches.
+ */
+export async function leaseIdForUdid(api: SimlockApi, udid: string, session?: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+    let ids = runLeases(udid, session, env);
+    if (ids.length === 0) {
+        const farm = await farmLeases(api, udid);
+        if (farm.ids.length === 0) {
+            throw new Error(`no simlock lease of this token holds ${udid} (${farm.total} leases)`);
+        }
+        ids = farm.ids;
+    }
+    if (ids.length > 1) {
+        throw new Error(`${ids.length} simlock leases hold a device called ${udid} (${ids.join(', ')}): pass device.unstable_raw.session as the third argument`);
+    }
+    return ids[0]!;
 }
 
 export type ExecTool = 'simctl' | 'adb';
