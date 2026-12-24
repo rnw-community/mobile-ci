@@ -333,7 +333,7 @@ moving with the latest release of that major; `@main` can change without a
 deprecation window.
 
 ```yaml
-uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.1 # v5.0.1
+uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.2 # v5.0.2
 ```
 
 ### Self-hosted runner prerequisites
@@ -362,7 +362,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.2 # v5.0.2
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]
@@ -375,7 +375,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]

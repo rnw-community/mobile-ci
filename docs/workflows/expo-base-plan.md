@@ -170,7 +170,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.0.2 # v5.0.2
         with:
             platform: android
             targets: >-
@@ -188,7 +188,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.0.2 # v5.0.2
         with:
             platform: ios
             targets: >-

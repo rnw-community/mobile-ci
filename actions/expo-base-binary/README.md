@@ -79,7 +79,7 @@ failure) fails the job: an unreadable store is not an absent base.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.0.1 # v5.0.1
+- uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.0.2 # v5.0.2
   id: base
   with:
       mode: fetch

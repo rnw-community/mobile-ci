@@ -103,7 +103,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.1 # v5.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.0.2 # v5.0.2
         with:
             targets: >-
                 [{"name":"app","appDir":"packages/app","workspace":"App.xcworkspace","scheme":"App","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]
@@ -123,7 +123,7 @@ Composing the action yourself:
 ```yaml
 - name: Restore install cache
   id: install-cache
-  uses: rnw-community/mobile-ci/actions/install-cache@v5.0.1 # v5.0.1
+  uses: rnw-community/mobile-ci/actions/install-cache@v5.0.2 # v5.0.2
   with:
       paths: |
           node_modules/.pnpm/llama.rn@*/node_modules/llama.rn/android/src/main/jniLibs

@@ -66,7 +66,7 @@ the job log; prefer a base64-encoded single line where you can.
 ```yaml
 - name: Apply build-secrets-env
   id: build-secrets
-  uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.1 # v5.0.1
+  uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.2 # v5.0.2
   with:
       env: ${{ secrets.build-secrets-env }}
       label: build-secrets-env

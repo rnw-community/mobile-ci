@@ -72,7 +72,7 @@ provided rather than assumed:
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/expo-repack@v5.0.1 # v5.0.1
+- uses: rnw-community/mobile-ci/actions/expo-repack@v5.0.2 # v5.0.2
   with:
       platform: ios
       base-path: ${{ steps.base.outputs.path }}
