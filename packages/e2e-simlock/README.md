@@ -262,7 +262,7 @@ unique on one farm worker only, so a run with several Android workers can hold t
 devices of the same serial. The session name ends with the worker slot, which says
 which of them is this test's. Inside a run the lease comes from what the engine left in
 the worker's environment, with no request to the farm. Outside one, the farm's leases are
-compared by the exact id. When more than one lease matches, the call rejects.
+compared by the exact id. When no lease or more than one matches, the call rejects.
 
 On iOS, the E2EDrop file helpers `writeFile()`, `untar()`, `drop()` and `mustDrop()`
 move files onto the simulator. macOS 26 refuses `simctl spawn` of host tools, and the

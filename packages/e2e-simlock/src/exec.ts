@@ -62,31 +62,25 @@ const answered = (api: SimlockApi, path: string, init?: RequestInit): Promise<st
 /** `@e2e-dev/mobile` leaves each target's devices in its workers' environment under this prefix, one entry per worker slot. */
 const RUN_DEVICES_PREFIX = 'E2E_AGENT_DEVICE_POOL_';
 
-/** The leases of this run that hold the device: narrowed to the session's worker slot, the number it ends with, when one is given. */
-function runLeases(udid: string, session: string | undefined, env: NodeJS.ProcessEnv): string[] {
+/**
+ * The leases of this run that hold the device, narrowed to the session's worker slot, the number it ends with, when
+ * one is given; undefined outside a run's worker.
+ */
+function runLeases(udid: string, session: string | undefined, env: NodeJS.ProcessEnv): string[] | undefined {
     const slot = /-(\d+)$/.exec(session ?? '')?.[1];
-    const ids = new Set<string>();
-    for (const [name, raw] of Object.entries(env)) {
-        if (!name.startsWith(RUN_DEVICES_PREFIX) || raw === undefined) {
-            continue;
-        }
-        let devices: unknown;
-        try {
-            devices = JSON.parse(raw);
-        } catch {
-            continue;
-        }
-        for (const [index, device] of (Array.isArray(devices) ? devices : []).entries()) {
-            if (device?.deviceId === udid && typeof device.leaseId === 'string' && (slot === undefined || index === Number(slot))) {
-                ids.add(device.leaseId);
-            }
-        }
+    const tables = Object.keys(env).filter(name => name.startsWith(RUN_DEVICES_PREFIX));
+    if (tables.length === 0) {
+        return undefined;
     }
-    return [...ids];
+    return tables.flatMap(name =>
+        (JSON.parse(env[name]!) as { deviceId?: string; leaseId?: string }[]).flatMap(({ deviceId, leaseId }, index) =>
+            deviceId === udid && leaseId !== undefined && (slot === undefined || index === Number(slot)) ? [leaseId] : []
+        )
+    );
 }
 
 /** The leases of this token that hold the device, by the farm's own records; a lease that ended since the list holds nothing. */
-async function farmLeases(api: SimlockApi, udid: string): Promise<{ ids: string[]; total: number }> {
+async function farmLeases(api: SimlockApi, udid: string): Promise<string[]> {
     const { leases } = JSON.parse(await answered(api, '/v1/leases')) as { leases: { id: string }[] };
     const ids = await Promise.all(
         leases.map(async ({ id }) => {
@@ -101,7 +95,10 @@ async function farmLeases(api: SimlockApi, udid: string): Promise<{ ids: string[
             return lease?.address === udid || lease?.udid === udid ? [id] : [];
         })
     );
-    return { ids: ids.flat(), total: leases.length };
+    if (ids.flat().length === 0) {
+        throw new Error(`no simlock lease of this token holds ${udid} (${leases.length} leases)`);
+    }
+    return ids.flat();
 }
 
 /**
@@ -110,16 +107,12 @@ async function farmLeases(api: SimlockApi, udid: string): Promise<{ ids: string[
  * which names the worker slot. Outside a run the farm is asked. Rejects when no lease or more than one matches.
  */
 export async function leaseIdForUdid(api: SimlockApi, udid: string, session?: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
-    let ids = runLeases(udid, session, env);
+    const ids = runLeases(udid, session, env) ?? (await farmLeases(api, udid));
     if (ids.length === 0) {
-        const farm = await farmLeases(api, udid);
-        if (farm.ids.length === 0) {
-            throw new Error(`no simlock lease of this token holds ${udid} (${farm.total} leases)`);
-        }
-        ids = farm.ids;
+        throw new Error(`no simlock lease of this run holds ${udid}${session === undefined ? '' : ` (session ${session})`}`);
     }
     if (ids.length > 1) {
-        throw new Error(`${ids.length} simlock leases hold a device called ${udid} (${ids.join(', ')}): pass device.unstable_raw.session as the third argument`);
+        throw new Error(`${ids.length} simlock leases hold a device called ${udid} (${ids.join(', ')}): in a run, device.unstable_raw.session as the third argument says which is meant`);
     }
     return ids[0]!;
 }
