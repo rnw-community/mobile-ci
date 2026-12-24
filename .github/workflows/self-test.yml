@@ -115,10 +115,15 @@ jobs:
                   COMPOSE_MEDIA_REQUIRE_TOOLS: '1'
               run: tests/run-tests.sh
 
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: '1.5.0'
+
             - name: Typecheck packages/e2e-simlock
               shell: bash
               working-directory: packages/e2e-simlock
-              run: npm ci --no-audit --no-fund && npx tsc -p .
+              run: bun install --frozen-lockfile --ignore-scripts && bun check --no-script -p .
 
             - name: Shellcheck the test harness and every extracted step script
               shell: bash
