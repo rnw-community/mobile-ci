@@ -970,7 +970,7 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ steps.release.outputs.tag }}
-              run: gh release edit "$TAG" --draft=false
+              run: gh release edit "$TAG" --draft=false --latest=false
 
             - name: Prune old iOS dev releases
               if: inputs.distribution == 'github-release'
@@ -1792,7 +1792,7 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ steps.release.outputs.tag }}
-              run: gh release edit "$TAG" --draft=false
+              run: gh release edit "$TAG" --draft=false --latest=false
 
             - name: Prune old Android dev releases
               if: inputs.distribution == 'github-release'

@@ -272,7 +272,7 @@ runs:
           # inherit.
           release_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
           if [ "$release_draft" = 'true' ]; then
-            gh release edit "$RELEASE_TAG" --draft=false
+            gh release edit "$RELEASE_TAG" --draft=false --latest=false
             release_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
           fi
           if [ "$release_draft" != 'false' ]; then
