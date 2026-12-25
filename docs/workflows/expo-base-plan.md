@@ -26,7 +26,9 @@ pool by default):
    [`expo-repack`](../../actions/expo-repack) repacks it and uploads it as
    `<app-artifact-prefix>-<target name>` — the artifact the caller's test or
    capture job already downloads;
-5. records the target's decision as `<plan-artifact-prefix>-<target name>`:
+5. with `e2e-artifact-prefix` set, runs the target's e2e suite on the repacked
+   app and releases its devices; a failed suite fails the job;
+6. records the target's decision as `<plan-artifact-prefix>-<target name>`:
    it needs a native build when no base was found, or when the target carries
    `"forceNative": true` (the warm-up sets it on an iOS target whose compile
    caches were evicted). Only a caller with `repack: false` may set

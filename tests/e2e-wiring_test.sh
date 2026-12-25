@@ -92,23 +92,22 @@ for platform in ios android; do
     # shellcheck disable=SC2016
     if out="$(PLAN="$REPO_ROOT/.github/workflows/expo-base-plan.yml" check "$workflow" "[p for p in [
         inputs['e2e-in-plan-job']['default'] is not False and 'default',
-        job('plan')['with']['e2e-artifact-prefix'] != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && format('e2e-$platform{0}', needs.detect.outputs.artifact-scope) || '' }}\" and 'prefix',
+        job('plan')['with']['e2e-artifact-prefix'] != \"\${{ needs.detect.outputs.e2e-in-plan == 'true' && format('e2e-$platform{0}', needs.detect.outputs.artifact-scope) || '' }}\" and 'prefix',
         job('plan')['with']['timeout-minutes'] != '\${{ fromJSON(needs.detect.outputs.plan-timeout-minutes) }}' and 'timeout',
-        step('detect', 'plan-timeout')['env'] != {'REPACK_TIMEOUT': '\${{ inputs.repack-timeout-minutes }}',
-            'E2E_TIMEOUT': \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && inputs.e2e-timeout-minutes || 0 }}\"} and 'timeout env',
-        job('plan')['secrets'].get('simlock-token') != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && secrets.simlock-token || '' }}\" and 'token',
+        step('detect', 'plan-suite')['env']['ENABLED'] != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && steps.build-strategy.outputs.strategy != 'native' }}\" and 'condition',
+        job('plan')['secrets'].get('simlock-token') != \"\${{ needs.detect.outputs.e2e-in-plan == 'true' && secrets.simlock-token || '' }}\" and 'token',
         set(re.findall(r'fromJSON\(inputs\.e2e-cache-inputs\)\.([\w-]+)', open(os.environ['PLAN']).read())) - set(inputs),
         \"needs.plan.outputs.test-targets == '[]'\" not in job('cache-pass')['if'] and 'a pass in the plan job is recorded too',
     ] if p]")"; then pass_case; else fail_case "$out"; fi
 
     case_start "$platform-e2e: the plan job may take the repack's and the suite's minutes, and only the repack's when the suite is not in it"
-    timeouts=''
-    for suite in 0 60; do
-        dir="$(new_workflow_workspace "$workflow" detect "Resolve the plan job's timeout")"
-        run_step "$dir" REPACK_TIMEOUT=30 E2E_TIMEOUT="$suite"
-        timeouts="$timeouts$(step_output "$dir" minutes) "
+    resolved=''
+    for enabled in false true; do
+        dir="$(new_workflow_workspace "$workflow" detect 'Resolve whether the plan job runs the suite')"
+        run_step "$dir" ENABLED="$enabled" REPACK_TIMEOUT=30 E2E_TIMEOUT=60
+        resolved="$resolved$(step_output "$dir" enabled) $(step_output "$dir" minutes) "
     done
-    assert_equals '30 90 ' "$timeouts" 'minutes' && pass_case
+    assert_equals 'false 30 true 90 ' "$resolved" 'enabled and minutes' && pass_case
 
     case_start "$platform-e2e: the plan job runs the same suite as the e2e job"
     # shellcheck disable=SC2016
@@ -129,7 +128,7 @@ case_start 'expo-base-plan: the suite runs after the repack, only on a published
 # shellcheck disable=SC2016
 if out="$(check "$REPO_ROOT/.github/workflows/expo-base-plan.yml" "(lambda names, suite: [p for p in [
     [s for s in ('Unpack app', 'Setup Node for the e2e suite', 'Apply e2e-secrets-env', 'suite-start', 'e2e')
-        if not step('plan', s)['if'].startswith(\"inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'\")],
+        if not step('plan', s)['if'].startswith(\"inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'\")],
     names != sorted(names) and names,
     not pinned(suite.get('uses'), 'e2e-suite') and 'uses',
     suite['timeout-minutes'] != '\${{ fromJSON(inputs.e2e-cache-inputs).e2e-timeout-minutes }}' and 'timeout',

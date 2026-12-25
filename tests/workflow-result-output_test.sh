@@ -96,11 +96,11 @@ for workflow in ios-e2e android-e2e; do
 
     case_start "$workflow: a plan-job suite that failed, was cancelled or never ran is not a pass"
     verdicts=''
-    for evidence in PLAN_RESULT=failure PLAN_RESULT=cancelled PLAN_RESULT=skipped TESTED_TARGETS='[]' TESTED_TARGETS='[{"name":"e2e","e2ePassed":false}]' TESTED_TARGETS=; do
+    for evidence in PLAN_RESULT=failure PLAN_RESULT=cancelled PLAN_RESULT=skipped TESTED_TARGETS='[]' TESTED_TARGETS='[{"name":"e2e","e2ePassed":false}]' TESTED_TARGETS= CACHED_TARGETS="$tested"; do
         report_e2e "$workflow" "${in_plan[@]}" TESTED_TARGETS="$tested" "$evidence"
         verdicts="$verdicts$STEP_STATUS$(step_output "$workspace" result) "
     done
-    assert_equals '1failed 1failed 1failed 1failed 1failed 1failed ' "$verdicts" 'verdicts' && pass_case
+    assert_equals '1failed 1failed 1failed 1failed 1failed 1failed 1failed ' "$verdicts" 'verdicts' && pass_case
 done
 
 report_screenshots() {

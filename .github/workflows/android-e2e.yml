@@ -503,9 +503,9 @@ on:
             e2e-secrets-env:
                 description: >-
                     Masked newline-separated KEY=VALUE entries (KEY<<DELIMITER for
-                    a multi-line value) exported to the e2e job's environment. For
-                    test-user passwords and the credentials a suite uses to prepare
-                    the backend under test.
+                    a multi-line value) exported to the environment of the job
+                    that runs the suite. For test-user passwords and the credentials a
+                    suite uses to prepare the backend under test.
                 required: false
             simlock-token:
                 description: >-
@@ -543,7 +543,8 @@ jobs:
             build-strategy: ${{ steps.build-strategy.outputs.strategy }}
             targets: ${{ steps.targets.outputs.targets }}
             artifact-scope: ${{ steps.targets.outputs.artifact-scope }}
-            plan-timeout-minutes: ${{ steps.plan-timeout.outputs.minutes }}
+            e2e-in-plan: ${{ steps.plan-suite.outputs.enabled }}
+            plan-timeout-minutes: ${{ steps.plan-suite.outputs.minutes }}
             android-abis: ${{ steps.android-abis.outputs.abis }}
             android-abi-key: ${{ steps.android-abis.outputs.key-segment }}
         steps:
@@ -702,13 +703,18 @@ jobs:
                   echo "strategy=$strategy" >> "$GITHUB_OUTPUT"
                   echo "Build strategy: $strategy (requested '$REQUESTED_STRATEGY')."
 
-            - name: Resolve the plan job's timeout
-              id: plan-timeout
+            - name: Resolve whether the plan job runs the suite
+              id: plan-suite
               shell: bash
               env:
+                  ENABLED: ${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && steps.build-strategy.outputs.strategy != 'native' }}
                   REPACK_TIMEOUT: ${{ inputs.repack-timeout-minutes }}
-                  E2E_TIMEOUT: ${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && inputs.e2e-timeout-minutes || 0 }}
-              run: echo "minutes=$((REPACK_TIMEOUT + E2E_TIMEOUT))" >> "$GITHUB_OUTPUT"
+                  E2E_TIMEOUT: ${{ inputs.e2e-timeout-minutes }}
+              run: |
+                  minutes=$REPACK_TIMEOUT
+                  if [ "$ENABLED" = true ]; then minutes=$((REPACK_TIMEOUT + E2E_TIMEOUT)); fi
+                  echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
+                  echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
 
             - name: Resolve each target's quarantine and build strategy
               id: targets
@@ -769,7 +775,7 @@ jobs:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
             e2e-cache: ${{ inputs.e2e-result-cache && needs.detect.outputs.forced != 'true' && github.event_name != 'workflow_dispatch' }}
-            e2e-artifact-prefix: ${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && format('e2e-android{0}', needs.detect.outputs.artifact-scope) || '' }}
+            e2e-artifact-prefix: ${{ needs.detect.outputs.e2e-in-plan == 'true' && format('e2e-android{0}', needs.detect.outputs.artifact-scope) || '' }}
             e2e-cache-inputs: ${{ toJSON(inputs) }}
             e2e-cache-test-paths: ${{ inputs.e2e-cache-test-paths }}
             e2e-cache-state-command: ${{ inputs.e2e-cache-state-command }}
@@ -809,7 +815,7 @@ jobs:
         secrets:
             build-secrets-env: ${{ secrets.build-secrets-env }}
             e2e-secrets-env: ${{ secrets.e2e-secrets-env }}
-            simlock-token: ${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && secrets.simlock-token || '' }}
+            simlock-token: ${{ needs.detect.outputs.e2e-in-plan == 'true' && secrets.simlock-token || '' }}
 
     build:
         name: Build
@@ -1268,7 +1274,7 @@ jobs:
                     exit 1
                   fi
                   if [ "${TEST_TARGETS:-}" = '[]' ] && [ "$NATIVE_TARGETS" = '[]' ] && [ "$BUILD_RESULT" = 'skipped' ] && [ "$TEST_RESULT" = 'skipped' ]; then
-                    if ! jq -es 'add | length > 0 and all(.[]; .e2ePassed == true or (.e2eCacheHit == true and (.e2eCacheKey | test("^[0-9a-f]{64}$")) and (.e2eCacheRunUrl | type == "string" and length > 0)))' <<< "${CACHED_TARGETS:-[]} ${TESTED_TARGETS:-[]}" > /dev/null; then
+                    if ! jq -es '(add | length > 0) and all(.[0][]; .e2eCacheHit == true and (.e2eCacheKey | test("^[0-9a-f]{64}$")) and (.e2eCacheRunUrl | type == "string" and length > 0)) and all(.[1][]; .e2ePassed == true)' <<< "${CACHED_TARGETS:-[]} ${TESTED_TARGETS:-[]}" > /dev/null; then
                       echo '::error::Empty test matrix without complete validated pass records.'
                       exit 1
                     fi

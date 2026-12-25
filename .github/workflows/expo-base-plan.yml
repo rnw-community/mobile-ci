@@ -826,6 +826,7 @@ jobs:
                   packages: platform-tools build-tools;${{ inputs.android-build-tools-version }}
 
             - name: expo-repack
+              id: repack
               if: inputs.repack && steps.base.outputs.found == 'true'
               uses: rnw-community/mobile-ci/actions/expo-repack@v5.1.0 # v5.1.0
               with:
@@ -854,20 +855,20 @@ jobs:
                   retention-days: 1
 
             - name: Unpack app
-              if: inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true' && inputs.platform == 'ios'
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success' && inputs.platform == 'ios'
               shell: bash
               env:
                   APP_ARTIFACT: ${{ inputs.app-artifact-prefix }}-${{ matrix.name }}
               run: tar -xzf ".ci-artifacts/${APP_ARTIFACT}/${APP_ARTIFACT}.tar.gz" -C ".ci-artifacts/${APP_ARTIFACT}"
 
             - name: Setup Node for the e2e suite
-              if: inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-node-version }}
 
             - name: Apply e2e-secrets-env
-              if: inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
               uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.1.0 # v5.1.0
               with:
                   env: ${{ secrets.e2e-secrets-env }}
@@ -875,13 +876,13 @@ jobs:
 
             - name: Record when the suite started
               id: suite-start
-              if: inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
               shell: bash
               run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
 
             - name: Run the e2e suite
               id: e2e
-              if: inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
               timeout-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-timeout-minutes }}
               uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
               with:
