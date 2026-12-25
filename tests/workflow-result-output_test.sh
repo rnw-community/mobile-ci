@@ -94,6 +94,11 @@ for workflow in ios-e2e android-e2e; do
         pass_case
     fi
 
+    case_start "$workflow: the summary of a forced run names the label when the suite ran in the plan job"
+    report_e2e "$workflow" "${in_plan[@]}" TESTED_TARGETS="$tested" DETECT_FORCED=true
+    # shellcheck disable=SC2016 # the literal summary text.
+    assert_equals 'passed 1' "$(step_output "$workspace" result) $(grep -cF 'E2E: passed (forced by the `e2e` label)' "$workspace/summary")" 'result and summary' && pass_case
+
     case_start "$workflow: a plan-job suite that failed, was cancelled or never ran is not a pass"
     verdicts=''
     for evidence in PLAN_RESULT=failure PLAN_RESULT=cancelled PLAN_RESULT=skipped TESTED_TARGETS='[]' TESTED_TARGETS='[{"name":"e2e","e2ePassed":false}]' TESTED_TARGETS= CACHED_TARGETS="$tested"; do

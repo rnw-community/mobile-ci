@@ -126,7 +126,7 @@ not opt in and retain their existing behavior.
 
 | Name | Description |
 | ---- | ----------- |
-| `test-targets` | Targets still requiring the e2e suite, after validated E2E hits are removed. |
+| `test-targets` | Targets still requiring the e2e suite, after validated E2E hits and `tested-targets` are removed. |
 | `cache-targets` | Eligible misses with keys; only publish records after the suite passes. |
 | `tested-targets` | Targets whose e2e suite passed in the plan job; they are not in `test-targets`. |
 | `cached-targets` | Validated hit plans with keys and producer run URLs. |
