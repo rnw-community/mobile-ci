@@ -79,7 +79,7 @@ cat > "$scratch/doc.md" <<'MARKDOWN'
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
         with:
             e2e-dir: e2e
             emulator-flavour: google_apis

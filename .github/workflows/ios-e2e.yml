@@ -479,11 +479,11 @@ jobs:
             artifact-scope: ${{ steps.targets.outputs.artifact-scope }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Validate the e2e call
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
               with:
                   mode: validate
                   platform: ios
@@ -495,7 +495,7 @@ jobs:
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.0.2 # v5.0.2
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.1.0 # v5.1.0
               id: affected
               with:
                   turbo-version: ${{ inputs.turbo-version }}
@@ -601,7 +601,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.1.0 # v5.1.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -664,7 +664,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -705,7 +705,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.1.0 # v5.1.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -835,13 +835,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.1.0 # v5.1.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.1.0 # v5.1.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -872,7 +872,7 @@ jobs:
 
             - name: setup-xcode-pinned
               id: xcode
-              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.1.0 # v5.1.0
               with:
                   version: ${{ inputs.xcode-version }}
                   build: ${{ inputs.xcode-build }}
@@ -886,7 +886,7 @@ jobs:
 
             - name: Restore the React Native prebuilt cache
               id: rn-prebuilts
-              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.1.0 # v5.1.0
               with:
                   app-dir: ${{ matrix.appDir }}
 
@@ -912,7 +912,7 @@ jobs:
                   eval "$PREBUILD_COMMAND"
 
             - name: setup-ccache-ios (restore)
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.1.0 # v5.1.0
               with:
                   mode: restore
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -925,7 +925,7 @@ jobs:
 
             - name: build-ios-app
               id: build
-              uses: rnw-community/mobile-ci/actions/build-ios-app@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/build-ios-app@v5.1.0 # v5.1.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   workspace: ${{ matrix.workspace }}
@@ -950,7 +950,7 @@ jobs:
                   key: ${{ steps.rn-prebuilts.outputs.cache-key }}
 
             - name: setup-ccache-ios (save)
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.1.0 # v5.1.0
               with:
                   mode: save
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -975,7 +975,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native'
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.1.0 # v5.1.0
               with:
                   mode: publish
                   platform: ios
@@ -1059,7 +1059,7 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.test-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Record when the job started
@@ -1093,13 +1093,13 @@ jobs:
                   APP_ARTIFACT: ios-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
               run: tar -xzf ".ci-artifacts/${APP_ARTIFACT}/${APP_ARTIFACT}.tar.gz" -C ".ci-artifacts/${APP_ARTIFACT}"
             - name: Apply e2e-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.1.0 # v5.1.0
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
             - name: Run the e2e suite
               id: run
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
               with:
                   mode: run
                   platform: ios
@@ -1123,7 +1123,7 @@ jobs:
                   simlock-token: ${{ secrets.simlock-token }}
             - name: Release the devices the suite left leased
               if: ${{ always() && steps.run.outcome != 'skipped' }}
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
               with:
                   mode: release
                   platform: ios
@@ -1153,12 +1153,12 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.cache-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Save the successful test contract
               continue-on-error: true
-              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.0.2 # v5.0.2
+              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.1.0 # v5.1.0
               with:
                   mode: publish
                   platform: ios

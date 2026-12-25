@@ -108,7 +108,7 @@ immediately instead of silently testing on something else.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/simulator-lease@v5.0.2 # v5.0.2
+- uses: rnw-community/mobile-ci/actions/simulator-lease@v5.1.0 # v5.1.0
   id: simulator
   with:
       device-type: 'iPad Pro 11-inch (M4)'
@@ -119,7 +119,7 @@ immediately instead of silently testing on something else.
       xcodebuild test -project MyApp.xcodeproj -scheme MyApp \
         -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}"
 
-- uses: rnw-community/mobile-ci/actions/simulator-lease@v5.0.2 # v5.0.2
+- uses: rnw-community/mobile-ci/actions/simulator-lease@v5.1.0 # v5.1.0
   if: always()
   with:
       mode: release

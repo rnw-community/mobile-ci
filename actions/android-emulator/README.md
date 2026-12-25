@@ -155,7 +155,7 @@ slot, and a job-scoped teardown.
 ```yaml
 - name: Start emulator
   id: emulator
-  uses: rnw-community/mobile-ci/actions/android-emulator@v5.0.2 # v5.0.2
+  uses: rnw-community/mobile-ci/actions/android-emulator@v5.1.0 # v5.1.0
   with:
       mode: start
 
@@ -167,7 +167,7 @@ slot, and a job-scoped teardown.
 
 - name: Stop emulator
   if: always()
-  uses: rnw-community/mobile-ci/actions/android-emulator@v5.0.2 # v5.0.2
+  uses: rnw-community/mobile-ci/actions/android-emulator@v5.1.0 # v5.1.0
   with:
       mode: stop
 ```
