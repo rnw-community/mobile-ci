@@ -810,9 +810,31 @@ jobs:
                   fi
                   eval "$PREBUILD_COMMAND"
 
+            - name: Look the ccache up from this Mac
+              id: ccache-lookup
+              if: matrix.forceNative
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  lookup-only: true
+                  path: ${{ env.CCACHE_DIR }}
+                  key: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
+                  restore-keys: ccache-ios-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
+
+            - name: Look the CocoaPods cache up from this Mac
+              id: pods-lookup
+              if: matrix.forceNative
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  lookup-only: true
+                  path: |
+                      ~/Library/Caches/CocoaPods
+                      ~/.cocoapods
+                  key: pods-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
+                  restore-keys: pods-${{ matrix.name }}-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-
+
             - name: native-app-cache (restore)
               id: native-app-cache
-              if: '!inputs.force-base && !matrix.forceNative'
+              if: "!inputs.force-base && (!matrix.forceNative || (steps.ccache-lookup.outputs.cache-matched-key != '' && steps.pods-lookup.outputs.cache-matched-key != ''))"
               uses: rnw-community/mobile-ci/actions/native-app-cache@v5.0.2 # v5.0.2
               with:
                   mode: restore

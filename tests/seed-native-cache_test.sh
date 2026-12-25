@@ -4,7 +4,9 @@
 # is refilled by the warm-up on a Mac instead of by the next pull request that
 # has to compile. The lookup runs on Linux against the Actions cache API, and
 # expo-base-plan hands a target marked forceNative to the native build even
-# when its base exists. Both scripts are extracted and run here.
+# when its base exists. The Mac looks the caches up again before it compiles,
+# since GitHub's API misses a cache server of the fleet's own. Both scripts are
+# extracted and run here.
 set -euo pipefail
 
 # shellcheck source=tests/lib/harness.sh
@@ -110,7 +112,7 @@ else
 fi
 
 case_start 'the lookup feeds the iOS plan, and a refill target skips the native-app shortcut'
-problem="$(SEED="$SEED_WORKFLOW" python3 - <<'PYTHON'
+problem="$(SEED="$SEED_WORKFLOW" BUILD_ACTION="$REPO_ROOT/actions/build-ios-app/action.yml" python3 - <<'PYTHON'
 import os
 import yaml
 
@@ -126,8 +128,12 @@ if jobs['ios-compile-caches'].get('permissions', {}).get('actions') != 'read':
 if 'control-runner-labels' not in str(jobs['ios-compile-caches'].get('runs-on')):
     problems.append('the lookup does not run on the control lane')
 restore = next(step for step in jobs['seed-ios']['steps'] if step.get('name') == 'native-app-cache (restore)')
-if '!matrix.forceNative' not in str(restore.get('if')):
-    problems.append('a refill target restores the cached .app and skips the build that refills the caches')
+found = "(steps.ccache-lookup.outputs.cache-matched-key != '' && steps.pods-lookup.outputs.cache-matched-key != '')"
+if restore.get('if') != f'!inputs.force-base && (!matrix.forceNative || {found})':
+    problems.append('a refill target does not build exactly when the Mac misses one of its compile caches')
+steps = {step['id']: step for step in jobs['seed-ios']['steps'] if 'id' in step}
+build_action = yaml.safe_load(open(os.environ['BUILD_ACTION'], encoding='utf-8'))
+pods_path = next(step for step in build_action['runs']['steps'] if step.get('name') == 'Restore CocoaPods cache')['with']['path']
 lookup = next(step for step in jobs['ios-compile-caches']['steps'] if step.get('name') == 'Mark the targets whose iOS compile caches are missing')['run']
 for step in jobs['seed-ios']['steps']:
     if step.get('name') == 'setup-ccache-ios (restore)':
@@ -138,6 +144,15 @@ for key, looked_up in ((ccache_key, 'ccache-ios-${name}-macOS-xcode-${XCODE_VERS
     prefix = key.replace('${{ matrix.name }}', '${name}').replace('${{ runner.os }}', 'macOS').replace('${{ inputs.xcode-version }}', '${XCODE_VERSION}')
     if not prefix.startswith(looked_up) or looked_up not in lookup:
         problems.append(f'the lookup checks {looked_up!r}, which is not a prefix of the key seed-ios saves ({key!r})')
+for lookup_id, path, key in (('ccache-lookup', '${{ env.CCACHE_DIR }}', ccache_key), ('pods-lookup', pods_path, pods_key)):
+    if lookup_id not in list(steps)[:list(steps).index('native-app-cache')]:
+        problems.append(f'{lookup_id} does not run before the build decision')
+        continue
+    looked_up = steps[lookup_id]['with']
+    if steps[lookup_id].get('if') != 'matrix.forceNative' or looked_up.get('lookup-only') is not True:
+        problems.append(f'{lookup_id} is not a lookup for refill targets only')
+    if looked_up['path'] != path or not key.startswith(looked_up['key']) or looked_up['restore-keys'] != looked_up['key']:
+        problems.append(f'{lookup_id} does not look for what seed-ios saves, so it never matches')
 print('; '.join(problems))
 PYTHON
 )"
