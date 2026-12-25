@@ -541,7 +541,8 @@ boot() {
     fake_sdk "$dir"
     mkdir -p "$dir/home"
     # shellcheck disable=SC2016 # expanded when the stub runs.
-    stub "$dir" avdmanager 'printf "%s\n" "$*" >> "$AVDMANAGER_CALLS"
+    stub "$dir" avdmanager 'cat > /dev/null
+printf "%s\n" "$*" >> "$AVDMANAGER_CALLS"
 name=""; package=""
 while [ $# -gt 0 ]; do
   case "$1" in
