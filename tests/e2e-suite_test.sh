@@ -188,7 +188,7 @@ SUITE="bash $SUITES/suite.sh --target ios"
 
 case_start 'tests lost to engine errors alone run once more, alone, and a pass passes the run'
 suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 "$(report passed 1 0)" 0
-run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true E2E_WORKERS=6
+run_suite ios "$SUITE"$'\n' E2E_RETRY_ENGINE_FAILURES=true E2E_WORKERS=6
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     && assert_equals "$(printf '%s\n%s' '--target ios|6|s|none' '--target ios --last-failed|6|s-retry|report')" "$(cat "$dir/work/runs")" 'runs' \
     && assert_contains "$(cat "$dir/log")" '::warning::1 test(s) failed on engine errors alone; running them once more.' 'warning' \
@@ -199,7 +199,7 @@ fi
 
 case_start 'a retry that fails again fails the run, and nothing runs a third time'
 suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 "$(lost error '[]' "$ENGINE_LOST" 1 | jq -c '.run.id = "second"')" 3
-run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+run_suite ios "$SUITE" E2E_RETRY_ENGINE_FAILURES=true
 if assert_equals '3 2' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ')" 'status and runs' \
     && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the e2e run ended with status error' 'error'; then
     pass_case
@@ -207,14 +207,14 @@ fi
 
 case_start 'a flaky test, whose assertion failed before it passed, does not keep an engine failure from its retry'
 suite_then "$(lost error '[]' "$ENGINE_LOST,$FLAKY" 1)" 3 "$(report passed 1 0)" 0
-run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+run_suite ios "$SUITE" E2E_RETRY_ENGINE_FAILURES=true
 if assert_equals '0 2' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ')" 'status and runs'; then
     pass_case
 fi
 
 case_start 'a retry that leaves a lost test out, as a sharded command can, fails the run'
 suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 '{"run":{"status":"passed","errors":[],"carried":{"results":[{"status":"failed"}],"errors":[]},"summary":{"executed":1,"failed":0,"flaky":0}}}' 0
-run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+run_suite ios "$SUITE" E2E_RETRY_ENGINE_FAILURES=true
 if assert_equals 1 "$STEP_STATUS" 'status' \
     && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: 1 failure(s) of the first run did not run again.' 'error'; then
     pass_case
@@ -223,7 +223,7 @@ fi
 case_start 'a retry stopped before its first test is reported as such, not with the report of the first run'
 suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 '' 3
 sed -i.bak "s/printf '%s' '' > .e2e.report.json; //" "$SUITES/suite.sh"
-run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+run_suite ios "$SUITE" E2E_RETRY_ENGINE_FAILURES=true
 if assert_equals 3 "$STEP_STATUS" 'status' \
     && assert_contains "$(cat "$dir/log")" 'the e2e command exited 3 but wrote no report' 'error' \
     && assert_equals 1 "$(grep -c '^first' "$dir/summary")" 'first summary shown once' \
@@ -233,30 +233,29 @@ fi
 
 case_start 'an empty report starts no retry and prints no shell error'
 suite_then '' 3 "$(report passed 1 0)" 0
-run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+run_suite ios "$SUITE" E2E_RETRY_ENGINE_FAILURES=true
 if assert_equals '3 1 0' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ') $(log_count 'integer')" 'status, runs and shell errors'; then
     pass_case
 fi
 
-case_start 'a failed assertion, a run error, an interrupted run, no retry budget or the default never start the retry'
+case_start 'a failed assertion, a run error, an interrupted run or the default never start the retry'
 never=''
 for refused in \
-    "$(lost error '[]' "$ENGINE_LOST,$ASSERTION_LOST" 2)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$RETRY_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$NEVER_STARTED" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$SOFT_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$ENGINE_LOST,$SKIPPED_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$ENGINE_LOST" 1 | jq -c --argjson groups "$SERIAL_LOST" '.run.serialGroups = $groups')#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$ENGINE_LOST,$CLEANUP_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost failed '[]' "$ASSERTION_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[{"category":"infrastructure"}]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost interrupted '[]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$ENGINE_LOST" 2)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$ENGINE_LOST" 1)#E2E_RETRIES=0#E2E_RETRY_ENGINE_FAILURES=true" \
-    "$(lost error '[]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=false"; do
-    IFS='#' read -r first retries enabled <<< "$refused"
+    "$(lost error '[]' "$ENGINE_LOST,$ASSERTION_LOST" 2)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$RETRY_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$NEVER_STARTED" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$SOFT_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST,$SKIPPED_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST" 1 | jq -c --argjson groups "$SERIAL_LOST" '.run.serialGroups = $groups')#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST,$CLEANUP_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost failed '[]' "$ASSERTION_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[{"category":"infrastructure"}]' "$ENGINE_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost interrupted '[]' "$ENGINE_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST" 2)#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST" 1)#E2E_RETRY_ENGINE_FAILURES=false"; do
+    IFS='#' read -r first enabled <<< "$refused"
     suite_then "$first" 3 "$(report passed 1 0)" 0
-    run_suite ios "$SUITE" "$retries" "$enabled"
+    run_suite ios "$SUITE" "$enabled"
     if [ "$STEP_STATUS" != 3 ] || [ "$(wc -l < "$dir/work/runs" | tr -d ' ')" != 1 ]; then never="$refused"; break; fi
 done
 if assert_equals '' "$never" 'retried'; then pass_case; fi
@@ -628,6 +627,14 @@ case_start 'a suite interrupted before it wrote a report says so'
 timed 60 "\"\$@\"; $EXPIRE; exit 124" 'true'
 if assert_equals 124 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
     && assert_contains "$(cat "$dir/log")" "5 minutes before the job's 60-minute timeout. It had written no report." 'error'; then
+    pass_case
+fi
+
+case_start 'a retry with under 30 seconds left before the deadline never starts, and the first report stands'
+# shellcheck disable=SC2016 # expanded when the stub runs.
+timed 60 '"$@"; code=$?; echo 3280 > "$(dirname "$0")/../skew"; exit "$code"' "echo run >> runs; $(writes "$(lost error '[]' "$ENGINE_LOST" 1)"); exit 3" E2E_RETRY_ENGINE_FAILURES=true
+if assert_equals '3 1' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ')" 'status and runs' \
+    && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the e2e run ended with status error' 'error'; then
     pass_case
 fi
 

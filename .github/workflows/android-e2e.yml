@@ -207,7 +207,7 @@ on:
                 description: >-
                     Run the tests of a suite that failed on engine or farm errors alone
                     once more in the same job, by appending --last-failed to e2e-command.
-                    A failed assertion never starts it. Needs e2e-retries above 0.
+                    A failed assertion never starts it.
                 type: boolean
                 required: false
                 default: false
@@ -238,7 +238,9 @@ on:
                 description: >-
                     Concurrency group of the e2e job alone. Runs that share it take
                     the farm one at a time, first in first out, while their plan,
-                    repack and build run beside each other. Empty never queues.
+                    repack and build run beside each other. Never give the calling
+                    job or workflow the same group: GitHub cancels that as a
+                    deadlock. Empty never queues.
                 type: string
                 required: false
                 default: ''

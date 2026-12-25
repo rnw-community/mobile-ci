@@ -84,7 +84,7 @@ inputs:
         description: >-
             true runs the tests of a suite that failed on engine or farm errors alone once
             more, by appending --last-failed to command. e2e itself retries only failed
-            assertions and timeouts. Needs retries above 0 (run).
+            assertions and timeouts (run).
         required: false
         default: 'false'
     session:
@@ -351,7 +351,7 @@ runs:
               }
               run_suite "$E2E_COMMAND"
               lost=0
-              if [ "${E2E_RETRY_ENGINE_FAILURES:-false}" = true ] && [ "$((10#$E2E_RETRIES))" -gt 0 ] && [ -z "$timed_out" ] && { [ "$limit" -eq 0 ] || [ "$(date +%s)" -lt "$deadline" ]; }; then
+              if [ "${E2E_RETRY_ENGINE_FAILURES:-false}" = true ] && { [ "$limit" -eq 0 ] || [ "$(( $(date +%s) + 30 ))" -lt "$deadline" ]; }; then
                 lost=$(jq -er 'def lost: .status | IN("passed", "flaky", "skipped") | not; def errors: .error, .secondaryErrors[]? | values; .run | [.results[] | select(lost)] as $lost | if .status == "error" and .errors == [] and ($lost | length) == .summary.failed and all($lost[]; .attempts != [] and all(.attempts[]; .error != null and all(errors; .category == "infrastructure"))) and ([(.results[] | select(lost | not) | if .status == "flaky" then .attempts[-1] else .attempts[] end), (.serialGroups[]?.attempts[] | ., .members[]) | errors] == []) then $lost | length else 0 end' .e2e/report.json 2>/dev/null) || lost=0
               fi
               if [ "$lost" -gt 0 ]; then
@@ -362,7 +362,7 @@ runs:
                 fi
                 rm -f "$output" "$output.open" .e2e/summary.md
                 E2E_SESSION="$E2E_SESSION-retry"
-                run_suite "$E2E_COMMAND --last-failed"
+                run_suite "$(printf '%s' "$E2E_COMMAND") --last-failed"
                 if cmp -s .e2e/report.json .e2e/report-before-retry.json; then rm -f .e2e/report.json; fi
               fi
               run_said=$(sed -n "s/$(printf '\033')\[[0-9;]*m//g; /^ *ERROR /{N; s/$(printf '\033')\[[0-9;]*m//g; s/\n */: /; s/^ *ERROR *//; p; q;}" "$output")
