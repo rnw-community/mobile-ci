@@ -83,6 +83,7 @@ not opt in and retain their existing behavior.
 | `e2e-cache-extra-paths` | string | no | `''` | Additional fixture/script dependency paths/globs relative to repository root. Include shared hook/test dependencies. |
 | `e2e-cache-state-command` | string | no | `''` | Optional app-directory command whose nonempty stdout versions mutable test state, e.g. `date -u +%F`. Errors disable reuse. |
 | `e2e-cache-export-command` | string | no | `''` | Optional custom exporter writing nonempty `bundle`, valid `config.json` and all assets under `$E2E_CACHE_EXPORT_DIR`; empty uses the installed production Expo export. |
+| `e2e-artifact-prefix` | string | no | `''` | Artifact-name prefix for the e2e report. Set, the job that repacks a target also runs its e2e suite, with the settings in `e2e-cache-inputs`, and gets `e2e-timeout-minutes` of its own for it. Internal opt-in from the e2e workflows (`e2e-in-plan-job`). |
 | `e2e-cache-inputs` | string | no | `'{}'` | Complete e2e workflow inputs as JSON, including test selection, secrets-independent env and device profile. |
 | `platform` | string | yes | — | `ios` or `android`. |
 | `targets` | string | yes | — | JSON array of build targets. Each element is passed through to the caller's native build job unchanged, with `nativeKey` added. A target with `"forceNative": true` is handed to the native build even when its base exists; only a caller with `repack: false` may set it. A target's own `buildStrategy` (`auto`, `repack` or `native`, resolved by the caller) wins over `build-strategy` for that target. |
@@ -125,6 +126,7 @@ not opt in and retain their existing behavior.
 | ---- | ----------- |
 | `test-targets` | Targets still requiring the e2e suite, after validated E2E hits are removed. |
 | `cache-targets` | Eligible misses with keys; only publish records after the suite passes. |
+| `tested-targets` | Targets whose e2e suite passed in the plan job; they are not in `test-targets`. |
 | `cached-targets` | Validated hit plans with keys and producer run URLs. |
 | `native-targets` | JSON array of the targets whose native key has no published base, or that set `forceNative`, each carrying its `nativeKey`. `[]` means no expensive runner has to be claimed at all. |
 
@@ -132,7 +134,8 @@ not opt in and retain their existing behavior.
 
 | Secret                | Required | Description |
 | --------------------- | -------- | ----------- |
-| `e2e-secrets-env` | no | Optional e2e environment, parsed/masked with export disabled; only its digest enters the E2E key. |
+| `e2e-secrets-env` | no | Optional e2e environment, parsed/masked with export disabled; only its digest enters the E2E key. With `e2e-artifact-prefix` it is exported to the suite, after the repack. |
+| `simlock-token` | no | simlock agent token for the suite `e2e-artifact-prefix` turns on. |
 | `build-secrets-env`   | no       | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported after `build-env` in the plan job, before install, `build-command`, the fingerprint and the re-bundle. For what a real build needs but a log must never show: a remote turbo cache token, a Maps API key compiled into the base. Parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md). Only a SHA-256 digest of the entries enters the native key, never a value — so rotating a secret moves the key, and every caller of one native surface must pass the same secret. |
 
 The base store authenticates with the job's own `GITHUB_TOKEN`. The plan

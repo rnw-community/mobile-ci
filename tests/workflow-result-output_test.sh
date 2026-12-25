@@ -84,6 +84,23 @@ for workflow in ios-e2e android-e2e; do
         && assert_equals failed "$(step_output "$workspace" result)" 'result'; then
         pass_case
     fi
+
+    in_plan=(TEST_RESULT=skipped TEST_TARGETS='[]' CACHED_TARGETS='[]')
+    tested='[{"name":"e2e","e2ePassed":true}]'
+    case_start "$workflow: a suite that passed in the plan job reports result=passed"
+    report_e2e "$workflow" "${in_plan[@]}" TESTED_TARGETS="$tested"
+    if assert_equals 0 "$STEP_STATUS" "status ($(cat "$workspace/log"))" \
+        && assert_equals passed "$(step_output "$workspace" result)" 'result'; then
+        pass_case
+    fi
+
+    case_start "$workflow: a plan-job suite that failed, was cancelled or never ran is not a pass"
+    verdicts=''
+    for evidence in PLAN_RESULT=failure PLAN_RESULT=cancelled PLAN_RESULT=skipped TESTED_TARGETS='[]' TESTED_TARGETS='[{"name":"e2e","e2ePassed":false}]' TESTED_TARGETS=; do
+        report_e2e "$workflow" "${in_plan[@]}" TESTED_TARGETS="$tested" "$evidence"
+        verdicts="$verdicts$STEP_STATUS$(step_output "$workspace" result) "
+    done
+    assert_equals '1failed 1failed 1failed 1failed 1failed 1failed ' "$verdicts" 'verdicts' && pass_case
 done
 
 report_screenshots() {

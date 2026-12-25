@@ -125,6 +125,25 @@ assert_equals 0 "$STEP_STATUS" 'collect exit status' \
     && assert_not_contains "$targets" 'needsNative' 'the decision itself is not forwarded' \
     && pass_case
 
+case_start 'a target whose suite passed in its plan job is tested, still recorded as a pass, and never tested twice'
+dir="$(plan_workspace "$(jq -c '. + {e2ePassed: true, e2eCacheKey: "key-bare"}' <<< "$BARE_REPACKED")" "$(jq -c '. + {e2ePassed: false, e2eCacheKey: "key-ai"}' <<< "$AI_NATIVE")")"
+run_step "$dir" TARGETS="$TARGETS" PLAN_PREFIX=ios-e2e-plan
+assert_equals 0 "$STEP_STATUS" 'collect exit status' \
+    && assert_equals bare "$(step_output "$dir" tested-targets | jq -r 'map(.name) | join(",")')" 'tested' \
+    && assert_equals ai "$(step_output "$dir" test-targets | jq -r 'map(.name) | join(",")')" 'still to test' \
+    && assert_equals ai "$(step_output "$dir" targets | jq -r 'map(.name) | join(",")')" 'native builds' \
+    && assert_equals bare,ai "$(step_output "$dir" cache-targets | jq -r 'map(.name) | join(",")')" 'recorded once they pass' \
+    && pass_case
+
+case_start 'only the suite step itself marks a target tested'
+for passed in false true; do
+    dir="$(new_workflow_workspace "$PLAN_WORKFLOW" plan "Record this target's plan")"
+    run_step "$dir" PLATFORM=ios TARGET='{"name":"bare","e2ePassed":true}' NATIVE_KEY=k FINGERPRINT=f CONFIG_HASH=c \
+        BASE_FOUND=true BASE_SOURCE=ghcr BASE_REFERENCE=ref BUILD_STRATEGY=auto REPACKED=true PLAN_ARTIFACT=plan-bare E2E_PASSED="$passed"
+    assert_equals "0 $passed" "$STEP_STATUS $(jq -r '.e2ePassed' "$dir/work/.ci-artifacts/plan/plan.json")" "E2E_PASSED=$passed" || break
+    [ "$passed" = false ] || pass_case
+done
+
 case_start 'every target needing a native build is forwarded'
 dir="$(plan_workspace "$BARE_NATIVE" "$AI_NATIVE")"
 run_step "$dir" TARGETS="$TARGETS" PLAN_PREFIX=ios-e2e-plan
