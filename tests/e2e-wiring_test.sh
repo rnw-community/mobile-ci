@@ -59,6 +59,7 @@ for platform in ios android; do
         not pinned(step('e2e', 'run').get('uses'), 'e2e-suite') and 'run uses',
         {k: v for k, v in step('e2e', 'run')['with'].items() if k in ('mode', 'platform')} != {'mode': 'run', 'platform': '$platform'} and 'run mode',
         not step('e2e', 'run')['with']['app-path'].endswith('-\${{ matrix.name }}/$app') and step('e2e', 'run')['with']['app-path'],
+        step('e2e', 'run')['with'].get('retry-engine-failures') != '\${{ inputs.e2e-retry-engine-failures }}' and 'engine retry',
         step('e2e', 'run')['with']['tolerated'] != '\${{ matrix.tolerateTestFailures }}' and 'quarantine',
         step('e2e', 'run')['with']['capacity-wait-minutes'] != '\${{ inputs.e2e-capacity-wait-minutes }}' and 'capacity wait',
         step('e2e', 'run')['with']['full-capacity-wait-minutes'] != '\${{ inputs.e2e-full-capacity-wait-minutes }}' and 'full capacity wait',
@@ -77,6 +78,15 @@ for platform in ios android; do
         step('e2e', 'run')['with']['session'] != 'e2e-$platform-\${{ github.run_id }}-\${{ github.run_attempt }}\${{ needs.detect.outputs.artifact-scope }}-\${{ matrix.name }}' and step('e2e', 'run')['with']['session'],
     ] if p]")"; then pass_case; else fail_case "$out"; fi
 
+    case_start "$platform-e2e: e2e-concurrency-group queues the e2e job alone, first in first out; unset, no two e2e jobs share a group"
+    # shellcheck disable=SC2016
+    if out="$(check "$workflow" "[p for p in [
+        job('e2e').get('concurrency') != {
+            'group': \"\${{ inputs.e2e-concurrency-group || format('e2e-$platform-{0}-{1}{2}-{3}', github.run_id, github.run_attempt, needs.detect.outputs.artifact-scope, matrix.name) }}\",
+            'queue': 'max', 'cancel-in-progress': False} and (job('e2e').get('concurrency') or 'no concurrency'),
+        [name for name in w['jobs'] if name != 'e2e' and 'e2e-concurrency-group' in str(w['jobs'][name].get('concurrency', ''))],
+    ] if p]")"; then pass_case; else fail_case "$out"; fi
+
     case_start "$platform-e2e: the e2e job gates the cached pass and the status"
     # shellcheck disable=SC2016
     if out="$(check "$workflow" "[p for p in [
@@ -91,7 +101,7 @@ if out="$(IOS="$REPO_ROOT/.github/workflows/ios-e2e.yml" check "$REPO_ROOT/.gith
     (lambda ios: [
         sorted(k for k in ios if k.startswith('e2e-') and not k.startswith('e2e-cache') or k in ('simlock-url',))
             != sorted(k for k in inputs if k.startswith('e2e-') and not k.startswith('e2e-cache') or k in ('simlock-url',)) and 'names',
-        [k for k in ('e2e-dir', 'e2e-node-version', 'e2e-install-command', 'e2e-workers', 'e2e-retries', 'e2e-timeout-minutes', 'e2e-capacity-wait-minutes', 'e2e-full-capacity-wait-minutes', 'simlock-url')
+        [k for k in ('e2e-dir', 'e2e-node-version', 'e2e-install-command', 'e2e-workers', 'e2e-retries', 'e2e-retry-engine-failures', 'e2e-timeout-minutes', 'e2e-capacity-wait-minutes', 'e2e-full-capacity-wait-minutes', 'e2e-concurrency-group', 'simlock-url')
             if ios[k].get('default') != inputs[k].get('default')],
         (ios['e2e-command']['default'], inputs['e2e-command']['default']) != ('npx e2e run --target ios', 'npx e2e run --target android') and 'e2e-command',
         'simlock-token' not in secrets and 'secret',

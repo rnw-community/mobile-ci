@@ -181,6 +181,14 @@ on:
                 type: string
                 required: false
                 default: '1'
+            e2e-retry-engine-failures:
+                description: >-
+                    Run the tests of a suite that failed on engine or farm errors alone
+                    once more in the same job, by appending --last-failed to e2e-command.
+                    A failed assertion never starts it. Needs e2e-retries above 0.
+                type: boolean
+                required: false
+                default: false
             e2e-timeout-minutes:
                 description: >-
                     Timeout of the e2e job. The suite is interrupted 5 minutes before it, so
@@ -204,6 +212,14 @@ on:
                 type: number
                 required: false
                 default: 5
+            e2e-concurrency-group:
+                description: >-
+                    Concurrency group of the e2e job alone. Runs that share it take
+                    the farm one at a time, first in first out, while their plan,
+                    repack and build run beside each other. Empty never queues.
+                type: string
+                required: false
+                default: ''
             simlock-url:
                 description: >-
                     Base URL of the simlock gateway or worker the e2e suite leases
@@ -1030,6 +1046,10 @@ jobs:
             actions: read
         runs-on: ${{ fromJSON(inputs.e2e-runner-labels != '' && inputs.e2e-runner-labels || inputs.repack-runner-labels) }}
         timeout-minutes: ${{ inputs.e2e-timeout-minutes }}
+        concurrency:
+            group: ${{ inputs.e2e-concurrency-group || format('e2e-ios-{0}-{1}{2}-{3}', github.run_id, github.run_attempt, needs.detect.outputs.artifact-scope, matrix.name) }}
+            queue: max
+            cancel-in-progress: false
         strategy:
             fail-fast: false
             matrix:
@@ -1090,6 +1110,7 @@ jobs:
                   targets: ${{ needs.plan.outputs.test-targets }}
                   workers: ${{ inputs.e2e-workers }}
                   retries: ${{ inputs.e2e-retries }}
+                  retry-engine-failures: ${{ inputs.e2e-retry-engine-failures }}
                   capacity-wait-minutes: ${{ inputs.e2e-capacity-wait-minutes }}
                   full-capacity-wait-minutes: ${{ inputs.e2e-full-capacity-wait-minutes }}
                   job-timeout-minutes: ${{ inputs.e2e-timeout-minutes }}

@@ -43,6 +43,15 @@ action does the rest in three modes.
   - A run passes only on its `.e2e/report.json`: `status: passed`, at least one
     executed test, none failed, every count a whole number. It clears `.e2e`
     first, so a stale report never counts.
+  - e2e retries only failed assertions and timeouts, so one lost engine call
+    fails a whole suite. With `retry-engine-failures` on and `retries` above 0,
+    a run whose every failed test failed on an engine or farm error runs those
+    tests once more, with `--last-failed` appended to `command`, no more
+    workers than tests and the same deadline; `command` must accept that flag
+    at its end. The run then passes only when that report passes. A failed
+    assertion, a run error or an interrupted run never starts it. The first
+    report stays as `.e2e/report-before-retry.json`, and a warning says how
+    many tests ran again.
   - A run that tested nothing, or that hit an infrastructure error, fails with an
     `Infrastructure failure:` error quoting the `ERROR` the run printed, also
     written to the step summary, which
@@ -87,6 +96,7 @@ stdin, never on its command line.
 | `job-timeout-minutes` | run | `'0'` | The calling job's `timeout-minutes`. The suite is interrupted 5 minutes before it, counted from `job-started-at` (or the start of this step without one), so its partial report is kept and the run fails as infrastructure; `0` sets no limit. |
 | `job-started-at` | run | `''` | Unix time the calling job started, recorded with `date +%s` in its first step; empty counts `job-timeout-minutes` from the start of this step. |
 | `retries` | validate, run | `'1'` | Retries per failed test (`E2E_RETRIES`). |
+| `retry-engine-failures` | run | `'false'` | `true` runs the tests of a suite that failed on engine errors alone once more. Needs `retries` above 0. |
 | `session` | run | `''` | agent-device session name (`E2E_SESSION`). |
 | `tolerated` | run | `'false'` | `true` when the target tolerates test failures. |
 | `simlock-url` | all | `''` | The simlock gateway or worker. |

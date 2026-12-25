@@ -80,6 +80,13 @@ inputs:
         description: Retries per failed test inside the run (validate, run).
         required: false
         default: '1'
+    retry-engine-failures:
+        description: >-
+            true runs the tests of a suite that failed on engine or farm errors alone once
+            more, by appending --last-failed to command. e2e itself retries only failed
+            assertions and timeouts. Needs retries above 0 (run).
+        required: false
+        default: 'false'
     session:
         description: agent-device session name, unique per platform, run, attempt and target (run).
         required: false
@@ -192,6 +199,7 @@ runs:
               E2E_JOB_TIMEOUT_MINUTES: ${{ inputs.job-timeout-minutes }}
               E2E_JOB_STARTED_AT: ${{ inputs.job-started-at }}
               E2E_RETRIES: ${{ inputs.retries }}
+              E2E_RETRY_ENGINE_FAILURES: ${{ inputs.retry-engine-failures }}
               E2E_SESSION: ${{ inputs.session }}
               E2E_TELEMETRY_DISABLED: '1'
               E2E_TOLERATED: ${{ inputs.tolerated }}
@@ -318,27 +326,45 @@ runs:
                 sleep 30
               done
               started=$(date +%s)
-              status=0
-              output=$(mktemp)
-              : > "$output.open"
               timed_out=''
-              if [ "$limit" -gt 0 ]; then
-                remaining=$(( deadline - $(date +%s) ))
-                if [ "$remaining" -lt 1 ]; then
-                  echo "::error::Infrastructure failure: the job had already run $limit minutes since $since, 5 minutes before its $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout, so the e2e suite was not started."
-                  exit 1
+              run_suite() {
+                status=0
+                output=$(mktemp)
+                : > "$output.open"
+                if [ "$limit" -gt 0 ]; then
+                  remaining=$(( deadline - $(date +%s) ))
+                  if [ "$remaining" -lt 1 ]; then
+                    echo "::error::Infrastructure failure: the job had already run $limit minutes since $since, 5 minutes before its $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout, so the e2e suite was not started."
+                    exit 1
+                  fi
+                  timeout -s INT -k 120 "$remaining" bash -c "$1" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
+                  if [ "$(date +%s)" -ge "$deadline" ] && { [ "$status" = 124 ] || [ "$status" = 137 ]; }; then
+                    timed_out=1
+                  fi
+                else
+                  bash -c "$1" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
                 fi
-                timeout -s INT -k 120 "$remaining" bash -c "$E2E_COMMAND" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
-                if [ "$(date +%s)" -ge "$deadline" ] && { [ "$status" = 124 ] || [ "$status" = 137 ]; }; then
-                  timed_out=1
-                fi
-              else
-                bash -c "$E2E_COMMAND" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
+                for _ in 1 2 3 4 5 6 7 8 9 10; do
+                  [ -e "$output.open" ] || break
+                  sleep 0.5
+                done
+              }
+              run_suite "$E2E_COMMAND"
+              lost=0
+              if [ "${E2E_RETRY_ENGINE_FAILURES:-false}" = true ] && [ "$((10#$E2E_RETRIES))" -gt 0 ] && [ -z "$timed_out" ] && [ -f .e2e/report.json ]; then
+                lost=$(jq -r '.run | [.results[] | select(.status | IN("passed", "flaky", "skipped") | not)] as $bad | if .status == "error" and .errors == [] and ($bad | length) == .summary.failed and all($bad[]; .attempts != [] and all(.attempts[]; .error.category == "infrastructure")) then "\($bad | length) \(.summary.executed)" else 0 end' .e2e/report.json 2>/dev/null) || lost=0
               fi
-              for _ in 1 2 3 4 5 6 7 8 9 10; do
-                [ -e "$output.open" ] || break
-                sleep 0.5
-              done
+              if [ "${lost%% *}" -gt 0 ]; then
+                echo "::warning::${lost%% *} of ${lost##* } tests failed on engine errors alone; running them once more."
+                cp .e2e/report.json .e2e/report-before-retry.json
+                if [ -f .e2e/summary.md ]; then
+                  { echo "### E2E suite (${E2E_TARGET}), before the engine-failure retry"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+                fi
+                rm -f "$output" "$output.open"
+                if [ "${lost%% *}" -lt "$E2E_WORKERS" ]; then E2E_WORKERS=${lost%% *}; fi
+                E2E_SESSION="$E2E_SESSION-retry"
+                run_suite "$E2E_COMMAND --last-failed"
+              fi
               run_said=$(sed -n "s/$(printf '\033')\[[0-9;]*m//g; /^ *ERROR /{N; s/$(printf '\033')\[[0-9;]*m//g; s/\n */: /; s/^ *ERROR *//; p; q;}" "$output")
               setup=''
               if [ ! -f .e2e/report.json ]; then

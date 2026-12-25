@@ -153,6 +153,71 @@ for platform in ios android; do
     fi
 done
 
+# budgie runs of 22-25 December 2026: 16 of 40 failed suites had lost their tests to engine errors alone, which
+# the runner never retries (it retries failed assertions and timeouts), so each one re-ran a whole suite.
+lost() {
+    printf '{"run":{"status":"%s","errors":%s,"results":[{"status":"passed","attempts":[{"status":"passed"}]},{"status":"skipped","attempts":[]},%s],"summary":{"executed":3,"failed":%s,"flaky":0}}}' "$@"
+}
+ENGINE_LOST='{"status":"failed","attempts":[{"status":"failed","error":{"category":"infrastructure","code":"ENGINE_FAILURE"}}]}'
+ASSERTION_LOST='{"status":"failed","attempts":[{"status":"failed","error":{"category":"test","code":"ASSERTION_FAILED"}}]}'
+
+RETRY_LOST='{"status":"failed","attempts":[{"status":"failed","error":{"category":"test"}},{"status":"failed","error":{"category":"infrastructure"}}]}'
+NEVER_STARTED='{"status":"interrupted","attempts":[]}'
+
+# suite_then <first report> <exit> <second report> <exit>: a suite whose second run, the retry, reports differently.
+# It records each run's flags, workers and session, and that the first report is still in place for --last-failed.
+suite_then() {
+    cat > "$SUITES/suite.sh" <<SUITE
+printf '%s|%s|%s|%s\n' "\$*" "\$E2E_WORKERS" "\$E2E_SESSION" "\$([ -f .e2e/report.json ] && echo report || echo none)" >> runs
+mkdir -p .e2e
+case "\$*" in
+    *--last-failed*) printf '%s' '$3' > .e2e/report.json; exit $4 ;;
+    *) printf '%s' '$1' > .e2e/report.json; printf first > .e2e/summary.md; exit $2 ;;
+esac
+SUITE
+}
+SUITES="$(mktemp -d)"
+SUITE="bash $SUITES/suite.sh --target ios"
+
+case_start 'tests lost to engine errors alone run once more, alone, and a pass passes the run'
+suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 "$(report passed 1 0)" 0
+run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true E2E_WORKERS=6
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
+    && assert_equals "$(printf '%s\n%s' '--target ios|6|s|none' '--target ios --last-failed|1|s-retry|report')" "$(cat "$dir/work/runs")" 'runs' \
+    && assert_contains "$(cat "$dir/log")" '::warning::1 of 3 tests failed on engine errors alone; running them once more.' 'warning' \
+    && assert_equals error "$(jq -r .run.status "$dir/work/.e2e/report-before-retry.json")" 'first report kept' \
+    && assert_contains "$(cat "$dir/summary")" 'E2E report: passed, 1 executed, 0 failed, 0 flaky.' 'summary'; then
+    pass_case
+fi
+
+case_start 'a retry that fails again fails the run, and nothing runs a third time'
+suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 "$(lost error '[]' "$ENGINE_LOST" 1)" 3
+run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+if assert_equals '3 2' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ')" 'status and runs' \
+    && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the e2e run ended with status error' 'error'; then
+    pass_case
+fi
+
+case_start 'a failed assertion, a run error, an interrupted run, no retry budget or the default never start the retry'
+never=''
+for refused in \
+    "$(lost error '[]' "$ENGINE_LOST,$ASSERTION_LOST" 2)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$RETRY_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$NEVER_STARTED" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost failed '[]' "$ASSERTION_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[{"category":"infrastructure"}]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost interrupted '[]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST" 2)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST" 1)#E2E_RETRIES=0#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=false"; do
+    IFS='#' read -r first retries enabled <<< "$refused"
+    suite_then "$first" 3 "$(report passed 1 0)" 0
+    run_suite ios "$SUITE" "$retries" "$enabled"
+    if [ "$STEP_STATUS" != 3 ] || [ "$(wc -l < "$dir/work/runs" | tr -d ' ')" != 1 ]; then never="$refused"; break; fi
+done
+if assert_equals '' "$never" 'retried'; then pass_case; fi
+rm -rf "$SUITES"
+
 # suuudokuuu job 126511875088, as the suite printed it: the error sat only in the step log.
 RUN_ERROR="printf '\\033[1m\\033[41m ERROR \\033[49m\\033[22m infrastructure error \\033[2mENGINE_FAILURE\\033[22m\\033[2m (launch)\\033[22m\\n\\033[31mdevice provider \"simlock\" could not lease a device: No Android device with serial emulator-5588\\033[39m\\n\\n      Tests  no tests executed\\n'; exit 3"
 
@@ -637,7 +702,7 @@ steps = yaml.safe_load(open(os.environ["ACTION"]))["runs"]["steps"]
 env = next(s for s in steps if s["name"] == "Run the e2e suite")["env"]
 print(" ".join(f"{k}={v}" for k, v in sorted(env.items())))')"
 # shellcheck disable=SC2016 # the literal expressions the action must carry.
-if assert_equals 'E2E_APP_ID=${{ inputs.app-id }} E2E_APP_PATH=${{ inputs.app-path }} E2E_CAPACITY_WAIT_MINUTES=${{ inputs.capacity-wait-minutes }} E2E_COMMAND=${{ inputs.command }} E2E_FULL_CAPACITY_WAIT_MINUTES=${{ inputs.full-capacity-wait-minutes }} E2E_JOB_STARTED_AT=${{ inputs.job-started-at }} E2E_JOB_TIMEOUT_MINUTES=${{ inputs.job-timeout-minutes }} E2E_PLATFORM=${{ inputs.platform }} E2E_RETRIES=${{ inputs.retries }} E2E_SESSION=${{ inputs.session }} E2E_TARGET=${{ inputs.target }} E2E_TELEMETRY_DISABLED=1 E2E_TOLERATED=${{ inputs.tolerated }} E2E_WORKERS=${{ inputs.workers }} SIMLOCK_TOKEN=${{ inputs.simlock-token }} SIMLOCK_URL=${{ inputs.simlock-url }} TEST_TARGETS=${{ inputs.targets }}' "$contract" 'env'; then
+if assert_equals 'E2E_APP_ID=${{ inputs.app-id }} E2E_APP_PATH=${{ inputs.app-path }} E2E_CAPACITY_WAIT_MINUTES=${{ inputs.capacity-wait-minutes }} E2E_COMMAND=${{ inputs.command }} E2E_FULL_CAPACITY_WAIT_MINUTES=${{ inputs.full-capacity-wait-minutes }} E2E_JOB_STARTED_AT=${{ inputs.job-started-at }} E2E_JOB_TIMEOUT_MINUTES=${{ inputs.job-timeout-minutes }} E2E_PLATFORM=${{ inputs.platform }} E2E_RETRIES=${{ inputs.retries }} E2E_RETRY_ENGINE_FAILURES=${{ inputs.retry-engine-failures }} E2E_SESSION=${{ inputs.session }} E2E_TARGET=${{ inputs.target }} E2E_TELEMETRY_DISABLED=1 E2E_TOLERATED=${{ inputs.tolerated }} E2E_WORKERS=${{ inputs.workers }} SIMLOCK_TOKEN=${{ inputs.simlock-token }} SIMLOCK_URL=${{ inputs.simlock-url }} TEST_TARGETS=${{ inputs.targets }}' "$contract" 'env'; then
     pass_case
 fi
 
