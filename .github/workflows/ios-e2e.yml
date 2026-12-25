@@ -1107,7 +1107,7 @@ jobs:
                   app-path: ${{ github.workspace }}/.ci-artifacts/ios-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}/Base.app
                   app-id: ${{ matrix.appId }}
                   target: ${{ matrix.name }}
-                  targets: ${{ needs.plan.outputs.test-targets }}
+                  targets: ${{ inputs.e2e-concurrency-group == '' && needs.plan.outputs.test-targets || '[]' }}
                   workers: ${{ inputs.e2e-workers }}
                   retries: ${{ inputs.e2e-retries }}
                   retry-engine-failures: ${{ inputs.e2e-retry-engine-failures }}

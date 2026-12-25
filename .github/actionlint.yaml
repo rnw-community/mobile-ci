@@ -2,6 +2,6 @@ self-hosted-runner:
     labels:
         - trf-linux-amd64-2x4
 paths:
-    .github/workflows/**/*.yml:
+    .github/workflows/*-e2e.yml:
         ignore:
             - 'unexpected key "queue" for "concurrency" section'

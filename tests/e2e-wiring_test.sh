@@ -85,6 +85,7 @@ for platform in ios android; do
             'group': \"\${{ inputs.e2e-concurrency-group || format('e2e-$platform-{0}-{1}{2}-{3}', github.run_id, github.run_attempt, needs.detect.outputs.artifact-scope, matrix.name) }}\",
             'queue': 'max', 'cancel-in-progress': False} and (job('e2e').get('concurrency') or 'no concurrency'),
         [name for name in w['jobs'] if name != 'e2e' and 'e2e-concurrency-group' in str(w['jobs'][name].get('concurrency', ''))],
+        step('e2e', 'run')['with']['targets'] != \"\${{ inputs.e2e-concurrency-group == '' && needs.plan.outputs.test-targets || '[]' }}\" and 'queued targets run one at a time and must not split the farm',
     ] if p]")"; then pass_case; else fail_case "$out"; fi
 
     case_start "$platform-e2e: the e2e job gates the cached pass and the status"

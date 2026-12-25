@@ -163,6 +163,11 @@ ASSERTION_LOST='{"status":"failed","attempts":[{"status":"failed","error":{"cate
 
 RETRY_LOST='{"status":"failed","attempts":[{"status":"failed","error":{"category":"test"}},{"status":"failed","error":{"category":"infrastructure"}}]}'
 NEVER_STARTED='{"status":"interrupted","attempts":[]}'
+FLAKY='{"status":"flaky","attempts":[{"status":"failed","error":{"category":"test"}},{"status":"passed"}]}'
+# e2e keeps an engine error as the attempt's error and files a failed soft assertion or afterEach beside it.
+SOFT_LOST='{"status":"failed","attempts":[{"status":"failed","error":{"category":"infrastructure"},"secondaryErrors":[{"category":"test"}]}]}'
+SKIPPED_LOST='{"status":"skipped","skip":{"cause":"explicit"},"attempts":[{"status":"failed","error":{"category":"test"}},{"status":"skipped"}]}'
+CLEANUP_LOST='{"status":"passed","attempts":[{"status":"passed","cleanup":"failed","secondaryErrors":[{"category":"test"}]}]}'
 
 # suite_then <first report> <exit> <second report> <exit>: a suite whose second run, the retry, reports differently.
 # It records each run's flags, workers and session, and that the first report is still in place for --last-failed.
@@ -191,10 +196,43 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
 fi
 
 case_start 'a retry that fails again fails the run, and nothing runs a third time'
-suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 "$(lost error '[]' "$ENGINE_LOST" 1)" 3
+suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 "$(lost error '[]' "$ENGINE_LOST" 1 | jq -c '.run.id = "second"')" 3
 run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
 if assert_equals '3 2' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ')" 'status and runs' \
     && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the e2e run ended with status error' 'error'; then
+    pass_case
+fi
+
+case_start 'a flaky test, whose assertion failed before it passed, does not keep an engine failure from its retry'
+suite_then "$(lost error '[]' "$ENGINE_LOST,$FLAKY" 1)" 3 "$(report passed 1 0)" 0
+run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+if assert_equals '0 2' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ')" 'status and runs'; then
+    pass_case
+fi
+
+case_start 'a retry that leaves a lost test out, as a sharded command can, fails the run'
+suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 '{"run":{"status":"passed","errors":[],"carried":{"results":[{"status":"failed"}],"errors":[]},"summary":{"executed":1,"failed":0,"flaky":0}}}' 0
+run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+if assert_equals 1 "$STEP_STATUS" 'status' \
+    && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: 1 failure(s) of the first run did not run again.' 'error'; then
+    pass_case
+fi
+
+case_start 'a retry stopped before its first test is reported as such, not with the report of the first run'
+suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 '' 3
+sed -i.bak "s/printf '%s' '' > .e2e.report.json; //" "$SUITES/suite.sh"
+run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+if assert_equals 3 "$STEP_STATUS" 'status' \
+    && assert_contains "$(cat "$dir/log")" 'the e2e command exited 3 but wrote no report' 'error' \
+    && assert_equals 1 "$(grep -c '^first' "$dir/summary")" 'first summary shown once' \
+    && assert_equals error "$(jq -r .run.status "$dir/work/.e2e/report-before-retry.json")" 'first report kept'; then
+    pass_case
+fi
+
+case_start 'an empty report starts no retry and prints no shell error'
+suite_then '' 3 "$(report passed 1 0)" 0
+run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true
+if assert_equals '3 1 0' "$STEP_STATUS $(wc -l < "$dir/work/runs" | tr -d ' ') $(log_count 'integer')" 'status, runs and shell errors'; then
     pass_case
 fi
 
@@ -204,6 +242,9 @@ for refused in \
     "$(lost error '[]' "$ENGINE_LOST,$ASSERTION_LOST" 2)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost error '[]' "$RETRY_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost error '[]' "$NEVER_STARTED" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$SOFT_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST,$SKIPPED_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST,$CLEANUP_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost failed '[]' "$ASSERTION_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost error '[{"category":"infrastructure"}]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost interrupted '[]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \

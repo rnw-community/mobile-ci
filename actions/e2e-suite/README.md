@@ -48,8 +48,10 @@ action does the rest in three modes.
     a run whose every failed test failed on an engine or farm error runs those
     tests once more, with `--last-failed` appended to `command`, no more
     workers than tests and the same deadline; `command` must accept that flag
-    at its end. The run then passes only when that report passes. A failed
-    assertion, a run error or an interrupted run never starts it. The first
+    at its end. The run then passes only when that report passes and leaves no
+    lost test out. A failed assertion anywhere in the report, a soft one and a
+    skipped test's included, a run error or an interrupted run never starts it;
+    a flaky test, which passed in the end, does not count. The first
     report stays as `.e2e/report-before-retry.json`, and a warning says how
     many tests ran again.
   - A run that tested nothing, or that hit an infrastructure error, fails with an

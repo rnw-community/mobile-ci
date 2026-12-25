@@ -351,8 +351,8 @@ runs:
               }
               run_suite "$E2E_COMMAND"
               lost=0
-              if [ "${E2E_RETRY_ENGINE_FAILURES:-false}" = true ] && [ "$((10#$E2E_RETRIES))" -gt 0 ] && [ -z "$timed_out" ] && [ -f .e2e/report.json ]; then
-                lost=$(jq -r '.run | [.results[] | select(.status | IN("passed", "flaky", "skipped") | not)] as $bad | if .status == "error" and .errors == [] and ($bad | length) == .summary.failed and all($bad[]; .attempts != [] and all(.attempts[]; .error.category == "infrastructure")) then "\($bad | length) \(.summary.executed)" else 0 end' .e2e/report.json 2>/dev/null) || lost=0
+              if [ "${E2E_RETRY_ENGINE_FAILURES:-false}" = true ] && [ "$((10#$E2E_RETRIES))" -gt 0 ] && [ -z "$timed_out" ] && { [ "$limit" -eq 0 ] || [ "$(date +%s)" -lt "$deadline" ]; }; then
+                lost=$(jq -er '.run | [.results[] | select(.status | IN("passed", "flaky", "skipped") | not)] as $bad | [.results[] | (if .status == "flaky" then .attempts[-1:] else .attempts end)[] | .error, .secondaryErrors[]? | values] as $errors | if .status == "error" and .errors == [] and ($bad | length) == .summary.failed and all($bad[]; .attempts != [] and all(.attempts[]; .error != null)) and all($errors[]; .category == "infrastructure") then "\($bad | length) \(.summary.executed)" else 0 end' .e2e/report.json 2>/dev/null) || lost=0
               fi
               if [ "${lost%% *}" -gt 0 ]; then
                 echo "::warning::${lost%% *} of ${lost##* } tests failed on engine errors alone; running them once more."
@@ -360,10 +360,11 @@ runs:
                 if [ -f .e2e/summary.md ]; then
                   { echo "### E2E suite (${E2E_TARGET}), before the engine-failure retry"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
                 fi
-                rm -f "$output" "$output.open"
+                rm -f "$output" "$output.open" .e2e/summary.md
                 if [ "${lost%% *}" -lt "$E2E_WORKERS" ]; then E2E_WORKERS=${lost%% *}; fi
                 E2E_SESSION="$E2E_SESSION-retry"
                 run_suite "$E2E_COMMAND --last-failed"
+                if cmp -s .e2e/report.json .e2e/report-before-retry.json; then rm -f .e2e/report.json; fi
               fi
               run_said=$(sed -n "s/$(printf '\033')\[[0-9;]*m//g; /^ *ERROR /{N; s/$(printf '\033')\[[0-9;]*m//g; s/\n */: /; s/^ *ERROR *//; p; q;}" "$output")
               setup=''
@@ -386,13 +387,15 @@ runs:
                 { [ -f .e2e/summary.md ] || printf '### E2E suite (%s)\n' "$E2E_TARGET"; printf '\n\n**Setup failure:**\n\n~~~text\n%s\n~~~\n' "$setup"; } >> "$GITHUB_STEP_SUMMARY"
               elif [ ! -f .e2e/report.json ]; then
                 infrastructure="the e2e command exited $status but wrote no report (.e2e/report.json), so there is no evidence any test ran."
-              elif ! counts=$(jq -er '.run | select(.status != null) | [.summary.executed // 0, .summary.failed // 0, .summary.flaky // 0, (.errors // [] | if type == "array" then length else -1 end)] as $n | select(all($n[]; type == "number" and . == floor and . >= 0)) | "\(.status) \($n[0]) \($n[1]) \($n[2]) \($n[3])"' .e2e/report.json 2>/dev/null); then
+              elif ! counts=$(jq -er '.run | select(.status != null) | [.summary.executed // 0, .summary.failed // 0, .summary.flaky // 0, (.errors // [] | if type == "array" then length else -1 end), ((.carried.results // []) + (.carried.errors // []) | length)] as $n | select(all($n[]; type == "number" and . == floor and . >= 0)) | "\(.status) \($n[0]) \($n[1]) \($n[2]) \($n[3]) \($n[4])"' .e2e/report.json 2>/dev/null); then
                 infrastructure="the e2e report (.e2e/report.json) has no run status and summary with whole-number counts."
               else
-                read -r run_status executed failed flaky run_errors <<< "$counts"
+                read -r run_status executed failed flaky run_errors carried <<< "$counts"
                 echo "E2E report: $run_status, $executed executed, $failed failed, $flaky flaky." | tee -a "$GITHUB_STEP_SUMMARY"
                 if [ "$executed" -lt 1 ]; then
                   infrastructure="the e2e suite exited $status but executed no test."
+                elif [ "$carried" -gt 0 ]; then
+                  infrastructure="$carried failure(s) of the first run did not run again."
                 elif [ "$run_errors" -gt 0 ] || [ "$run_status" = error ] || [ "$run_status" = interrupted ]; then
                   infrastructure="the e2e run ended with status $run_status, $run_errors run error(s) and $failed of $executed tests failed; read its report."
                 elif [ "$status" = 0 ] && { [ "$run_status" != passed ] || [ "$failed" -gt 0 ]; }; then
