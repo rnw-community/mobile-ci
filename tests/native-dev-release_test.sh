@@ -287,6 +287,16 @@ for job in ios-dev-release android-dev-release; do
         && assert_contains "$(cat "$workspace/gh-args")" "<!-- mobile-ci:fingerprint:${FP} -->" 'notes marker'; then
         pass_case
     fi
+
+    case_start "$job publishes its draft without becoming the repository's latest release"
+    workspace="$(new_workflow_workspace "$WORKFLOW" "$job" 'Publish GitHub Release')"
+    # shellcheck disable=SC2016 # the stub body is expanded when the stub runs.
+    stub "$workspace" gh 'printf "%s\n" "$*" >> "$FAKE_GH_ARGS"'
+    run_step "$workspace" FAKE_GH_ARGS="$workspace/gh-args" TAG=dev-ios-482
+    if assert_equals 0 "$STEP_STATUS" "step status ($(cat "$workspace/log"))" \
+        && assert_equals 'release edit dev-ios-482 --draft=false --latest=false' "$(cat "$workspace/gh-args")" 'publish command'; then
+        pass_case
+    fi
 done
 
 RENDER='Render development build comment sections'

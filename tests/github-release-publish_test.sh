@@ -24,7 +24,10 @@ log=\"$dir/gh-calls\"
 printf '%s\n' \"\$*\" >> \"\$log\"
 case \"\$*\" in
   'release view pfx-new') exit 0 ;;
-  'release view pfx-new --json isDraft --jq .isDraft') echo false ;;
+  'release view pfx-new --json isDraft --jq .isDraft')
+    if [ -n \"\${DRAFT:-}\" ] && ! grep -q '^release edit pfx-new' \"\$log\"; then echo true; else echo false; fi
+    ;;
+  'release edit pfx-new --draft=false'*) exit 0 ;;
   'release view pfx-new --json assets --jq .assets[] | \"\\(.state)\\t\\(.name)\"') printf 'uploaded\ta.txt\n' ;;
   'release view pfx-new --json assets --jq '*) echo a.txt ;;
   'api --paginate '*)
@@ -70,6 +73,14 @@ assert_equals 0 "$STEP_STATUS" 'exit status' &&
     assert_contains "$log" "'pfx-raced' is already gone" 'release deleted between re-read and delete' &&
     assert_contains "$log" '::notice::Release pruning complete.' 'prune outcome' &&
     assert_not_contains "$log" '::warning::' 'warnings' &&
+    pass_case
+
+case_start "a draft is published without becoming the repository's latest release"
+dir="$(new_workspace "$ACTION" "$STEP")"
+publish_stub "$dir"
+run_publish "$dir" DRAFT=true
+assert_equals 0 "$STEP_STATUS" "exit status ($(cat "$dir/log"))" &&
+    assert_equals 'release edit pfx-new --draft=false --latest=false' "$(grep '^release edit' "$dir/gh-calls")" 'publish command' &&
     pass_case
 
 case_start 'a re-read that fails for another reason still reports a prune failure'

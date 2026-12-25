@@ -166,13 +166,10 @@ that tag, never a stale copy from an earlier attempt.
 ### The `/releases/latest` trap
 
 Dev releases are ordinary (non-prerelease) published GitHub Releases, but
-GitHub's `GET /repos/<owner>/<repo>/releases/latest` endpoint (and the
-`/releases/latest` web page) only ever considers the most recent release
-that is **not** a draft and **not marked `prerelease`** — and it applies
-that filter per-repository, not per-tag-prefix. In a repo where both
-`dev-ios-*` and `dev-android-*` releases (or dev releases alongside
-proper store releases) are being published, `/releases/latest` can just as
-easily return the wrong platform's release, or a non-dev release entirely.
+they are published with `--latest=false`, so they never become the
+repository's latest release. `GET /repos/<owner>/<repo>/releases/latest` and
+the `/releases/latest` web page therefore stay on the repository's own latest
+release and don't return a dev build.
 **Always list releases and filter by tag prefix client-side** — never rely
 on `/releases/latest` to find "the latest dev build for platform X".
 
