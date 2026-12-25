@@ -563,19 +563,6 @@ jobs:
                   echo "strategy=$strategy" >> "$GITHUB_OUTPUT"
                   echo "Build strategy: $strategy (requested '$REQUESTED_STRATEGY')."
 
-            - name: Resolve whether the plan job runs the suite
-              id: plan-suite
-              shell: bash
-              env:
-                  ENABLED: ${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && steps.build-strategy.outputs.strategy != 'native' }}
-                  REPACK_TIMEOUT: ${{ inputs.repack-timeout-minutes }}
-                  E2E_TIMEOUT: ${{ inputs.e2e-timeout-minutes }}
-              run: |
-                  minutes=$REPACK_TIMEOUT
-                  if [ "$ENABLED" = true ]; then minutes=$((REPACK_TIMEOUT + E2E_TIMEOUT)); fi
-                  echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
-                  echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
-
             - name: Resolve each target's quarantine and build strategy
               id: targets
               shell: bash
@@ -620,6 +607,21 @@ jobs:
                     echo "targets=$targets"
                     echo "artifact-scope=${CALL_SCOPE:+-$CALL_SCOPE-}"
                   } >> "$GITHUB_OUTPUT"
+
+            - name: Resolve whether the plan job runs the suite
+              id: plan-suite
+              shell: bash
+              env:
+                  REQUESTED: ${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' }}
+                  TARGETS: ${{ steps.targets.outputs.targets }}
+                  REPACK_TIMEOUT: ${{ inputs.repack-timeout-minutes }}
+                  E2E_TIMEOUT: ${{ inputs.e2e-timeout-minutes }}
+              run: |
+                  enabled=$(jq --argjson requested "$REQUESTED" '$requested and any(.[]; .buildStrategy != "native")' <<< "$TARGETS")
+                  minutes=$REPACK_TIMEOUT
+                  if [ "$enabled" = true ]; then minutes=$((REPACK_TIMEOUT + E2E_TIMEOUT)); fi
+                  echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+                  echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
 
     plan:
         name: Plan the build strategy
@@ -1255,8 +1257,10 @@ jobs:
                     if [ "${TESTED_TARGETS:-[]}" = '[]' ]; then
                       summary "### iOS E2E: passed (content-addressed cache)"
                     else
+                      evidence='e2e suite, in the plan job'
+                      if [ "$DETECT_FORCED" = 'true' ]; then evidence="forced by the \`${FORCE_LABEL}\` label"; fi
                       echo "Passed: e2e suite, in the plan job."
-                      summary "### iOS E2E: passed (e2e suite, in the plan job)"
+                      summary "### iOS E2E: passed (${evidence})"
                     fi
                     jq -r '.[] | "- \(.name): [successful producer run](\(.e2eCacheRunUrl))"' <<< "$CACHED_TARGETS" >> "$GITHUB_STEP_SUMMARY"
                     exit 0

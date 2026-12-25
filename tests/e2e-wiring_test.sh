@@ -23,7 +23,6 @@ def step(job_name, name):
         if s.get('name') == name or s.get('id') == name:
             return s
     sys.exit(f'no step {name!r} in job {job_name!r}')
-import re
 def pinned(uses, action):
     """A self-reference to `action` pinned to a release tag (the tag itself moves with every release)."""
     return re.fullmatch(rf'rnw-community/mobile-ci/actions/{re.escape(action)}@v\d+\.\d+\.\d+', uses or '') is not None
@@ -94,7 +93,7 @@ for platform in ios android; do
         inputs['e2e-in-plan-job']['default'] is not False and 'default',
         job('plan')['with']['e2e-artifact-prefix'] != \"\${{ needs.detect.outputs.e2e-in-plan == 'true' && format('e2e-$platform{0}', needs.detect.outputs.artifact-scope) || '' }}\" and 'prefix',
         job('plan')['with']['timeout-minutes'] != '\${{ fromJSON(needs.detect.outputs.plan-timeout-minutes) }}' and 'timeout',
-        step('detect', 'plan-suite')['env']['ENABLED'] != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && steps.build-strategy.outputs.strategy != 'native' }}\" and 'condition',
+        step('detect', 'plan-suite')['env']['REQUESTED'] != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' }}\" and 'condition',
         job('plan')['secrets'].get('simlock-token') != \"\${{ needs.detect.outputs.e2e-in-plan == 'true' && secrets.simlock-token || '' }}\" and 'token',
         set(re.findall(r'fromJSON\(inputs\.e2e-cache-inputs\)\.([\w-]+)', open(os.environ['PLAN']).read())) - set(inputs),
         \"needs.plan.outputs.test-targets == '[]'\" not in job('cache-pass')['if'] and 'a pass in the plan job is recorded too',
@@ -102,12 +101,14 @@ for platform in ios android; do
 
     case_start "$platform-e2e: the plan job may take the repack's and the suite's minutes, and only the repack's when the suite is not in it"
     resolved=''
-    for enabled in false true; do
+    for call in 'false auto auto' 'true native native' 'true native auto' 'true repack repack'; do
+        read -r requested first second <<< "$call"
         dir="$(new_workflow_workspace "$workflow" detect 'Resolve whether the plan job runs the suite')"
-        run_step "$dir" ENABLED="$enabled" REPACK_TIMEOUT=30 E2E_TIMEOUT=60
+        run_step "$dir" REQUESTED="$requested" REPACK_TIMEOUT=30 E2E_TIMEOUT=60 \
+            TARGETS="[{\"buildStrategy\":\"$first\"},{\"buildStrategy\":\"$second\"}]"
         resolved="$resolved$(step_output "$dir" enabled) $(step_output "$dir" minutes) "
     done
-    assert_equals 'false 30 true 90 ' "$resolved" 'enabled and minutes' && pass_case
+    assert_equals 'false 30 false 30 true 90 true 90 ' "$resolved" 'enabled and minutes' && pass_case
 
     case_start "$platform-e2e: the plan job runs the same suite as the e2e job"
     # shellcheck disable=SC2016
