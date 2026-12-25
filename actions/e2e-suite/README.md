@@ -46,14 +46,13 @@ action does the rest in three modes.
   - e2e retries only failed assertions and timeouts, so one lost engine call
     fails a whole suite. With `retry-engine-failures` on and `retries` above 0,
     a run whose every failed test failed on an engine or farm error runs those
-    tests once more, with `--last-failed` appended to `command`, no more
-    workers than tests and the same deadline; `command` must accept that flag
-    at its end. The run then passes only when that report passes and leaves no
-    lost test out. A failed assertion anywhere in the report, a soft one and a
-    skipped test's included, a run error or an interrupted run never starts it;
-    a flaky test, which passed in the end, does not count. The first
-    report stays as `.e2e/report-before-retry.json`, and a warning says how
-    many tests ran again.
+    tests once more, with `--last-failed` appended to `command` and the same
+    deadline; `command` must accept that flag at its end. The run then passes
+    only when that report passes and leaves no lost test out. Any other error in
+    the report never starts it: a failed assertion, a soft one included, a
+    failed cleanup, a run error or an interrupted run. A flaky test counts by
+    its last attempt, which passed. The first report stays as
+    `.e2e/report-before-retry.json`, and a warning says how many tests ran again.
   - A run that tested nothing, or that hit an infrastructure error, fails with an
     `Infrastructure failure:` error quoting the `ERROR` the run printed, also
     written to the step summary, which

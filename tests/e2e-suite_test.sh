@@ -167,7 +167,9 @@ FLAKY='{"status":"flaky","attempts":[{"status":"failed","error":{"category":"tes
 # e2e keeps an engine error as the attempt's error and files a failed soft assertion or afterEach beside it.
 SOFT_LOST='{"status":"failed","attempts":[{"status":"failed","error":{"category":"infrastructure"},"secondaryErrors":[{"category":"test"}]}]}'
 SKIPPED_LOST='{"status":"skipped","skip":{"cause":"explicit"},"attempts":[{"status":"failed","error":{"category":"test"}},{"status":"skipped"}]}'
-CLEANUP_LOST='{"status":"passed","attempts":[{"status":"passed","cleanup":"failed","secondaryErrors":[{"category":"test"}]}]}'
+# A serial group keeps its members' errors to itself: their own results have no attempts.
+SERIAL_LOST='[{"attempts":[{"members":[{"error":{"category":"test"},"secondaryErrors":[]}]},{"members":[{"status":"skipped"}]}]}]'
+CLEANUP_LOST='{"status":"passed","attempts":[{"status":"passed","cleanup":"failed","secondaryErrors":[{"category":"infrastructure"}]}]}'
 
 # suite_then <first report> <exit> <second report> <exit>: a suite whose second run, the retry, reports differently.
 # It records each run's flags, workers and session, and that the first report is still in place for --last-failed.
@@ -188,8 +190,8 @@ case_start 'tests lost to engine errors alone run once more, alone, and a pass p
 suite_then "$(lost error '[]' "$ENGINE_LOST" 1)" 3 "$(report passed 1 0)" 0
 run_suite ios "$SUITE" E2E_RETRIES=1 E2E_RETRY_ENGINE_FAILURES=true E2E_WORKERS=6
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals "$(printf '%s\n%s' '--target ios|6|s|none' '--target ios --last-failed|1|s-retry|report')" "$(cat "$dir/work/runs")" 'runs' \
-    && assert_contains "$(cat "$dir/log")" '::warning::1 of 3 tests failed on engine errors alone; running them once more.' 'warning' \
+    && assert_equals "$(printf '%s\n%s' '--target ios|6|s|none' '--target ios --last-failed|6|s-retry|report')" "$(cat "$dir/work/runs")" 'runs' \
+    && assert_contains "$(cat "$dir/log")" '::warning::1 test(s) failed on engine errors alone; running them once more.' 'warning' \
     && assert_equals error "$(jq -r .run.status "$dir/work/.e2e/report-before-retry.json")" 'first report kept' \
     && assert_contains "$(cat "$dir/summary")" 'E2E report: passed, 1 executed, 0 failed, 0 flaky.' 'summary'; then
     pass_case
@@ -244,6 +246,7 @@ for refused in \
     "$(lost error '[]' "$NEVER_STARTED" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost error '[]' "$SOFT_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost error '[]' "$ENGINE_LOST,$SKIPPED_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
+    "$(lost error '[]' "$ENGINE_LOST" 1 | jq -c --argjson groups "$SERIAL_LOST" '.run.serialGroups = $groups')#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost error '[]' "$ENGINE_LOST,$CLEANUP_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost failed '[]' "$ASSERTION_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \
     "$(lost error '[{"category":"infrastructure"}]' "$ENGINE_LOST" 1)#E2E_RETRIES=1#E2E_RETRY_ENGINE_FAILURES=true" \

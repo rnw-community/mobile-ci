@@ -352,16 +352,15 @@ runs:
               run_suite "$E2E_COMMAND"
               lost=0
               if [ "${E2E_RETRY_ENGINE_FAILURES:-false}" = true ] && [ "$((10#$E2E_RETRIES))" -gt 0 ] && [ -z "$timed_out" ] && { [ "$limit" -eq 0 ] || [ "$(date +%s)" -lt "$deadline" ]; }; then
-                lost=$(jq -er '.run | [.results[] | select(.status | IN("passed", "flaky", "skipped") | not)] as $bad | [.results[] | (if .status == "flaky" then .attempts[-1:] else .attempts end)[] | .error, .secondaryErrors[]? | values] as $errors | if .status == "error" and .errors == [] and ($bad | length) == .summary.failed and all($bad[]; .attempts != [] and all(.attempts[]; .error != null)) and all($errors[]; .category == "infrastructure") then "\($bad | length) \(.summary.executed)" else 0 end' .e2e/report.json 2>/dev/null) || lost=0
+                lost=$(jq -er 'def lost: .status | IN("passed", "flaky", "skipped") | not; def errors: .error, .secondaryErrors[]? | values; .run | [.results[] | select(lost)] as $lost | if .status == "error" and .errors == [] and ($lost | length) == .summary.failed and all($lost[]; .attempts != [] and all(.attempts[]; .error != null and all(errors; .category == "infrastructure"))) and ([(.results[] | select(lost | not) | if .status == "flaky" then .attempts[-1] else .attempts[] end), (.serialGroups[]?.attempts[] | ., .members[]) | errors] == []) then $lost | length else 0 end' .e2e/report.json 2>/dev/null) || lost=0
               fi
-              if [ "${lost%% *}" -gt 0 ]; then
-                echo "::warning::${lost%% *} of ${lost##* } tests failed on engine errors alone; running them once more."
+              if [ "$lost" -gt 0 ]; then
+                echo "::warning::$lost test(s) failed on engine errors alone; running them once more."
                 cp .e2e/report.json .e2e/report-before-retry.json
                 if [ -f .e2e/summary.md ]; then
                   { echo "### E2E suite (${E2E_TARGET}), before the engine-failure retry"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
                 fi
                 rm -f "$output" "$output.open" .e2e/summary.md
-                if [ "${lost%% *}" -lt "$E2E_WORKERS" ]; then E2E_WORKERS=${lost%% *}; fi
                 E2E_SESSION="$E2E_SESSION-retry"
                 run_suite "$E2E_COMMAND --last-failed"
                 if cmp -s .e2e/report.json .e2e/report-before-retry.json; then rm -f .e2e/report.json; fi
