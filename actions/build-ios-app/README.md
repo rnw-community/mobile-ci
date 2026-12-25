@@ -76,7 +76,7 @@ action so `DEVELOPER_DIR` and the ccache toolchain are already in place.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/build-ios-app@v5.1.0 # v5.1.0
+- uses: rnw-community/mobile-ci/actions/build-ios-app@v5.2.0 # v5.2.0
   id: build
   with:
       app-dir: apps/mobile

@@ -47,11 +47,11 @@ Fails closed: a resolution that fails or prints no runtime version (no
 
 ```yaml
 - id: runtime
-  uses: rnw-community/mobile-ci/actions/ota-runtime-version@v5.1.0 # v5.1.0
+  uses: rnw-community/mobile-ci/actions/ota-runtime-version@v5.2.0 # v5.2.0
   with:
       app-dir: apps/mobile
       eas-profile: development
-- uses: rnw-community/mobile-ci/actions/eas-update@v5.1.0 # v5.1.0
+- uses: rnw-community/mobile-ci/actions/eas-update@v5.2.0 # v5.2.0
   with:
       app-dir: apps/mobile
       channel: development
