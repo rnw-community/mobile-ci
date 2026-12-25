@@ -80,6 +80,13 @@ inputs:
         description: Retries per failed test inside the run (validate, run).
         required: false
         default: '1'
+    retry-engine-failures:
+        description: >-
+            true runs the tests of a suite that failed on engine or farm errors alone once
+            more, by appending --last-failed to command. e2e itself retries only failed
+            assertions and timeouts (run).
+        required: false
+        default: 'false'
     session:
         description: agent-device session name, unique per platform, run, attempt and target (run).
         required: false
@@ -172,7 +179,7 @@ runs:
 
         - name: Install @mobile-ci/e2e-simlock
           if: inputs.mode == 'run'
-          uses: rnw-community/mobile-ci/actions/e2e-simlock-install@v5.0.2 # v5.0.2
+          uses: rnw-community/mobile-ci/actions/e2e-simlock-install@v5.1.0 # v5.1.0
           with:
               e2e-dir: ${{ inputs.e2e-dir }}
 
@@ -192,6 +199,7 @@ runs:
               E2E_JOB_TIMEOUT_MINUTES: ${{ inputs.job-timeout-minutes }}
               E2E_JOB_STARTED_AT: ${{ inputs.job-started-at }}
               E2E_RETRIES: ${{ inputs.retries }}
+              E2E_RETRY_ENGINE_FAILURES: ${{ inputs.retry-engine-failures }}
               E2E_SESSION: ${{ inputs.session }}
               E2E_TELEMETRY_DISABLED: '1'
               E2E_TOLERATED: ${{ inputs.tolerated }}
@@ -318,27 +326,45 @@ runs:
                 sleep 30
               done
               started=$(date +%s)
-              status=0
-              output=$(mktemp)
-              : > "$output.open"
               timed_out=''
-              if [ "$limit" -gt 0 ]; then
-                remaining=$(( deadline - $(date +%s) ))
-                if [ "$remaining" -lt 1 ]; then
-                  echo "::error::Infrastructure failure: the job had already run $limit minutes since $since, 5 minutes before its $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout, so the e2e suite was not started."
-                  exit 1
+              run_suite() {
+                status=0
+                output=$(mktemp)
+                : > "$output.open"
+                if [ "$limit" -gt 0 ]; then
+                  remaining=$(( deadline - $(date +%s) ))
+                  if [ "$remaining" -lt 1 ]; then
+                    echo "::error::Infrastructure failure: the job had already run $limit minutes since $since, 5 minutes before its $((10#$E2E_JOB_TIMEOUT_MINUTES))-minute timeout, so the e2e suite was not started."
+                    exit 1
+                  fi
+                  timeout -s INT -k 120 "$remaining" bash -c "$1" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
+                  if [ "$(date +%s)" -ge "$deadline" ] && { [ "$status" = 124 ] || [ "$status" = 137 ]; }; then
+                    timed_out=1
+                  fi
+                else
+                  bash -c "$1" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
                 fi
-                timeout -s INT -k 120 "$remaining" bash -c "$E2E_COMMAND" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
-                if [ "$(date +%s)" -ge "$deadline" ] && { [ "$status" = 124 ] || [ "$status" = 137 ]; }; then
-                  timed_out=1
-                fi
-              else
-                bash -c "$E2E_COMMAND" > >(tee "$output"; rm -f "$output.open") 2>&1 || status=$?
+                for _ in 1 2 3 4 5 6 7 8 9 10; do
+                  [ -e "$output.open" ] || break
+                  sleep 0.5
+                done
+              }
+              run_suite "$E2E_COMMAND"
+              lost=0
+              if [ "${E2E_RETRY_ENGINE_FAILURES:-false}" = true ] && { [ "$limit" -eq 0 ] || [ "$(( $(date +%s) + 30 ))" -lt "$deadline" ]; }; then
+                lost=$(jq -er 'def lost: .status | IN("passed", "flaky", "skipped") | not; def errors: .error, .secondaryErrors[]? | values; .run | [.results[] | select(lost)] as $lost | if .status == "error" and .errors == [] and ($lost | length) == .summary.failed and all($lost[]; .attempts != [] and all(.attempts[]; .error != null and all(errors; .category == "infrastructure"))) and ([(.results[] | select(lost | not) | if .status == "flaky" then .attempts[-1] else .attempts[] end), (.serialGroups[]?.attempts[] | ., .members[]) | errors] == []) then $lost | length else 0 end' .e2e/report.json 2>/dev/null) || lost=0
               fi
-              for _ in 1 2 3 4 5 6 7 8 9 10; do
-                [ -e "$output.open" ] || break
-                sleep 0.5
-              done
+              if [ "$lost" -gt 0 ]; then
+                echo "::warning::$lost test(s) failed on engine errors alone; running them once more."
+                cp .e2e/report.json .e2e/report-before-retry.json
+                if [ -f .e2e/summary.md ]; then
+                  { echo "### E2E suite (${E2E_TARGET}), before the engine-failure retry"; cat .e2e/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+                fi
+                rm -f "$output" "$output.open" .e2e/summary.md
+                E2E_SESSION="$E2E_SESSION-retry"
+                run_suite "$(printf '%s' "$E2E_COMMAND") --last-failed"
+                if cmp -s .e2e/report.json .e2e/report-before-retry.json; then rm -f .e2e/report.json; fi
+              fi
               run_said=$(sed -n "s/$(printf '\033')\[[0-9;]*m//g; /^ *ERROR /{N; s/$(printf '\033')\[[0-9;]*m//g; s/\n */: /; s/^ *ERROR *//; p; q;}" "$output")
               setup=''
               if [ ! -f .e2e/report.json ]; then
@@ -360,13 +386,15 @@ runs:
                 { [ -f .e2e/summary.md ] || printf '### E2E suite (%s)\n' "$E2E_TARGET"; printf '\n\n**Setup failure:**\n\n~~~text\n%s\n~~~\n' "$setup"; } >> "$GITHUB_STEP_SUMMARY"
               elif [ ! -f .e2e/report.json ]; then
                 infrastructure="the e2e command exited $status but wrote no report (.e2e/report.json), so there is no evidence any test ran."
-              elif ! counts=$(jq -er '.run | select(.status != null) | [.summary.executed // 0, .summary.failed // 0, .summary.flaky // 0, (.errors // [] | if type == "array" then length else -1 end)] as $n | select(all($n[]; type == "number" and . == floor and . >= 0)) | "\(.status) \($n[0]) \($n[1]) \($n[2]) \($n[3])"' .e2e/report.json 2>/dev/null); then
+              elif ! counts=$(jq -er '.run | select(.status != null) | [.summary.executed // 0, .summary.failed // 0, .summary.flaky // 0, (.errors // [] | if type == "array" then length else -1 end), ((.carried.results // []) + (.carried.errors // []) | length)] as $n | select(all($n[]; type == "number" and . == floor and . >= 0)) | "\(.status) \($n[0]) \($n[1]) \($n[2]) \($n[3]) \($n[4])"' .e2e/report.json 2>/dev/null); then
                 infrastructure="the e2e report (.e2e/report.json) has no run status and summary with whole-number counts."
               else
-                read -r run_status executed failed flaky run_errors <<< "$counts"
+                read -r run_status executed failed flaky run_errors carried <<< "$counts"
                 echo "E2E report: $run_status, $executed executed, $failed failed, $flaky flaky." | tee -a "$GITHUB_STEP_SUMMARY"
                 if [ "$executed" -lt 1 ]; then
                   infrastructure="the e2e suite exited $status but executed no test."
+                elif [ "$carried" -gt 0 ]; then
+                  infrastructure="$carried failure(s) of the first run did not run again."
                 elif [ "$run_errors" -gt 0 ] || [ "$run_status" = error ] || [ "$run_status" = interrupted ]; then
                   infrastructure="the e2e run ended with status $run_status, $run_errors run error(s) and $failed of $executed tests failed; read its report."
                 elif [ "$status" = 0 ] && { [ "$run_status" != passed ] || [ "$failed" -gt 0 ]; }; then

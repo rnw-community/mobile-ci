@@ -81,7 +81,7 @@ The calling job needs `contents: write`.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/github-release-publish@v5.0.2 # v5.0.2
+- uses: rnw-community/mobile-ci/actions/github-release-publish@v5.1.0 # v5.1.0
   id: publish
   with:
       source-dir: packages/app/dist

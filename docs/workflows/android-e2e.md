@@ -88,9 +88,11 @@ the key.
 | `e2e-command`                   | no       | `npx e2e run --target android`                     | Runs the suite, in `e2e-dir`. Gets the [environment contract](#e2e-suite-on-simlock); must write its report under `e2e-dir/.e2e`. |
 | `e2e-workers`                   | no       | `1`                                                | Devices leased and tests run at once per target (`E2E_WORKERS`). Lowered to the farm's free Android capacity when the farm reports it. |
 | `e2e-retries`                   | no       | `1`                                                | Retries per failed test inside the run (`E2E_RETRIES`). |
+| `e2e-retry-engine-failures` | no | `false` | Run the tests of a suite that failed on engine or farm errors alone once more in the same job (`--last-failed` appended to `e2e-command`). A failed assertion never starts it. |
 | `e2e-timeout-minutes`           | no       | `60`                                               | Timeout of the e2e job. The suite is interrupted 5 minutes before it, so its partial report is kept and the run fails as infrastructure (retried by `rerun-infra-failures`) instead of being cancelled. |
 | `e2e-capacity-wait-minutes`     | no       | `10`                                               | How long the suite waits for a busy farm to free half the devices an idle farm would give it, before failing as infrastructure. |
 | `e2e-full-capacity-wait-minutes` | no       | `5`                                                | How long the suite, with at least half its devices free, keeps waiting for all of them before it starts with fewer workers. The workers are fixed for the whole run, so one started short stays short; `0` starts at once. Both waits stop at the `e2e-timeout-minutes` deadline. |
+| `e2e-concurrency-group` | no | `''` | Concurrency group of the `E2E suite` job alone. Calls that share it take the farm one at a time, first in first out (`queue: max`), at full width, while their detect, plan, repack and build run beside each other. Put the group here, not on the calling job: a group there also holds the queue while the app is planned and repacked, and the farm idles, and GitHub cancels a call that sets the same group in both places as a deadlock. Several `targets` in one call queue behind each other too. Empty never queues. |
 | `simlock-url`                   | **yes** | `''`                                      | Base URL of the simlock gateway or worker (`SIMLOCK_URL`), reachable from `e2e-runner-labels`. |
 | `node-version`                  | no       | `22.x`                                             | Node version for `actions/setup-node`. |
 | `install-command`               | no       | `yarn install --immutable`                         | JS dependency install command. |
@@ -164,7 +166,7 @@ hand every repository secret to a third-party workflow.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
         with:
             targets: ...
             e2e-dir: e2e
@@ -279,7 +281,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]
@@ -317,7 +319,7 @@ A repository that copied a simlock provider into its e2e project (budgie's
    workflow installs the package from that tag.
 4. A job of your own that typechecks or runs the e2e project outside these
    workflows (a `tsc` check on pull requests) installs the package first, after
-   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.0.2/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.0.2 e2e`, or the
+   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.1.0/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.1.0 e2e`, or the
    [`e2e-simlock-install`](../../actions/e2e-simlock-install/README.md) action.
 
 ## Build strategy
@@ -469,7 +471,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
 ```
 
 - `contents: read` — checkout.
@@ -503,7 +505,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]
@@ -533,7 +535,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":""}]
@@ -580,7 +582,7 @@ on:
 jobs:
     e2e:
         if: github.event.action != 'labeled' || github.event.label.name == 'e2e:force'
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
         with:
             e2e-dir: e2e
             simlock-url: https://simlock.example.com
@@ -613,7 +615,7 @@ jobs:
         outputs:
             affected: ${{ steps.affected.outputs.affected }}
         steps:
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.0.2 # v5.0.2
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.1.0 # v5.1.0
               id: affected
               with:
                   checkout: true
@@ -622,7 +624,7 @@ jobs:
                   always-affected: ${{ github.event_name != 'pull_request' }}
     e2e:
         needs: affected
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
         with:
             affected: ${{ needs.affected.outputs.affected }}
 ```

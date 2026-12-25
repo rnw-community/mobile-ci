@@ -71,7 +71,7 @@ Call it before installing; the calling workflow saves after installing (see
 - uses: actions/setup-node@... # no `cache:`
 - name: Restore package manager cache
   id: pm-cache
-  uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.0.2 # v5.0.2
+  uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.1.0 # v5.1.0
   with:
       package-manager: pnpm
 - run: pnpm install --frozen-lockfile

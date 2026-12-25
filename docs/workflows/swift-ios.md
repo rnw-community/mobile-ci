@@ -30,7 +30,7 @@ jobs:
     ios:
         permissions:
             contents: write
-        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.1.0 # v5.1.0
         with:
             xcode-version: '26.4.1'
             xcode-build: '17E202'
@@ -196,7 +196,7 @@ jobs:
     ios:
         permissions:
             contents: write
-        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.1.0 # v5.1.0
 ```
 
 ## Examples
@@ -212,7 +212,7 @@ jobs:
     ios:
         permissions:
             contents: write
-        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.1.0 # v5.1.0
         with:
             xcode-version: '26.4.1'
             xcode-build: '17E202'
@@ -235,7 +235,7 @@ permissions:
 
 jobs:
     ios:
-        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.0.2 # v5.0.2
+        uses: rnw-community/mobile-ci/.github/workflows/swift-ios.yml@v5.1.0 # v5.1.0
         permissions:
             contents: write
         with:

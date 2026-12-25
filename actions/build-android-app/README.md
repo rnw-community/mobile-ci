@@ -270,7 +270,7 @@ preinstalled here.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/build-android-app@v5.0.2 # v5.0.2
+- uses: rnw-community/mobile-ci/actions/build-android-app@v5.1.0 # v5.1.0
   id: build
   with:
       app-dir: apps/mobile

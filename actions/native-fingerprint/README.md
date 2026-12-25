@@ -27,7 +27,7 @@ not "the embedded JS bundle is current for this commit".
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/native-fingerprint@v5.0.2 # v5.0.2
+- uses: rnw-community/mobile-ci/actions/native-fingerprint@v5.1.0 # v5.1.0
   id: fingerprint
   with:
       platform: ios

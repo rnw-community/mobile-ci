@@ -43,6 +43,17 @@ action does the rest in three modes.
   - A run passes only on its `.e2e/report.json`: `status: passed`, at least one
     executed test, none failed, every count a whole number. It clears `.e2e`
     first, so a stale report never counts.
+  - e2e retries only failed assertions and timeouts, so one lost engine call
+    fails a whole suite. With `retry-engine-failures` on, a run whose every
+    failed test failed on an engine or farm error runs those tests once more,
+    with `--last-failed` appended to `command` and the same deadline; `command`
+    must accept that flag at its end. The run then passes
+    only when that report passes and leaves no lost test out. Any other error in
+    the report never starts it: a failed assertion, a soft one included, a
+    failed cleanup, a run error, an interrupted run or a lost test of a serial
+    group. A flaky test counts by its last attempt, which passed. The first
+    report stays as
+    `.e2e/report-before-retry.json`, and a warning says how many tests ran again.
   - A run that tested nothing, or that hit an infrastructure error, fails with an
     `Infrastructure failure:` error quoting the `ERROR` the run printed, also
     written to the step summary, which
@@ -87,6 +98,7 @@ stdin, never on its command line.
 | `job-timeout-minutes` | run | `'0'` | The calling job's `timeout-minutes`. The suite is interrupted 5 minutes before it, counted from `job-started-at` (or the start of this step without one), so its partial report is kept and the run fails as infrastructure; `0` sets no limit. |
 | `job-started-at` | run | `''` | Unix time the calling job started, recorded with `date +%s` in its first step; empty counts `job-timeout-minutes` from the start of this step. |
 | `retries` | validate, run | `'1'` | Retries per failed test (`E2E_RETRIES`). |
+| `retry-engine-failures` | run | `'false'` | `true` runs the tests of a suite that failed on engine errors alone once more. |
 | `session` | run | `''` | agent-device session name (`E2E_SESSION`). |
 | `tolerated` | run | `'false'` | `true` when the target tolerates test failures. |
 | `simlock-url` | all | `''` | The simlock gateway or worker. |
@@ -97,7 +109,7 @@ stdin, never on its command line.
 ```yaml
 - name: Run the e2e suite
   id: run
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.2 # v5.0.2
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
   with:
       mode: run
       platform: android
@@ -111,7 +123,7 @@ stdin, never on its command line.
       simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
 - name: Release the devices the suite left leased
   if: ${{ always() && steps.run.outcome != 'skipped' }}
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.0.2 # v5.0.2
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
   with:
       mode: release
       platform: android
