@@ -133,10 +133,11 @@ if restore.get('if') != f'!inputs.force-base && (!matrix.forceNative || {found})
     problems.append('a refill target does not build exactly when the Mac misses one of its compile caches')
 steps = {step['id']: step for step in jobs['seed-ios']['steps'] if 'id' in step}
 build_action = yaml.safe_load(open(os.environ['BUILD_ACTION'], encoding='utf-8'))
-pods_path = next(step for step in build_action['runs']['steps'] if step.get('name') == 'Restore CocoaPods cache')['with']['path']
+pods_path = next(step for step in build_action['runs']['steps'] if step.get('name') == 'Save CocoaPods cache')['with']['path']
 lookup = next(step for step in jobs['ios-compile-caches']['steps'] if step.get('name') == 'Mark the targets whose iOS compile caches are missing')['run']
 for step in jobs['seed-ios']['steps']:
-    if step.get('name') == 'setup-ccache-ios (restore)':
+    if step.get('name') == 'setup-ccache-ios (save)':
+        ccache_path = step['with']['ccache-dir']
         ccache_key = step['with']['key']
     if step.get('name') == 'build-ios-app':
         pods_key = step['with']['pods-cache-key']
@@ -144,14 +145,15 @@ for key, looked_up in ((ccache_key, 'ccache-ios-${name}-macOS-xcode-${XCODE_VERS
     prefix = key.replace('${{ matrix.name }}', '${name}').replace('${{ runner.os }}', 'macOS').replace('${{ inputs.xcode-version }}', '${XCODE_VERSION}')
     if not prefix.startswith(looked_up) or looked_up not in lookup:
         problems.append(f'the lookup checks {looked_up!r}, which is not a prefix of the key seed-ios saves ({key!r})')
-for lookup_id, path, key in (('ccache-lookup', '${{ env.CCACHE_DIR }}', ccache_key), ('pods-lookup', pods_path, pods_key)):
+for lookup_id, path, key in (('ccache-lookup', ccache_path, ccache_key), ('pods-lookup', pods_path, pods_key)):
     if lookup_id not in list(steps)[:list(steps).index('native-app-cache')]:
         problems.append(f'{lookup_id} does not run before the build decision')
         continue
     looked_up = steps[lookup_id]['with']
-    if steps[lookup_id].get('if') != 'matrix.forceNative' or looked_up.get('lookup-only') is not True:
+    is_lookup = steps[lookup_id]['uses'].startswith('actions/cache/restore@') and looked_up.get('lookup-only') is True
+    if steps[lookup_id].get('if') != 'matrix.forceNative' or not is_lookup:
         problems.append(f'{lookup_id} is not a lookup for refill targets only')
-    if looked_up['path'] != path or not key.startswith(looked_up['key']) or looked_up['restore-keys'] != looked_up['key']:
+    if looked_up['path'] != path or not looked_up['key'] == looked_up['restore-keys'] == key.partition('${{ hashFiles(')[0]:
         problems.append(f'{lookup_id} does not look for what seed-ios saves, so it never matches')
 print('; '.join(problems))
 PYTHON

@@ -354,7 +354,7 @@ jobs:
                       refill=$((refill + 1))
                       target="$(jq -c '. + {forceNative: true}' <<< "$target")"
                       echo "### iOS ${name}: compile caches missing" >> "$GITHUB_STEP_SUMMARY"
-                      echo "Nothing restorable under ${missing}, so the next native build would run cold; this warm-up builds the target to refill them." >> "$GITHUB_STEP_SUMMARY"
+                      echo "Nothing restorable under ${missing}, so the next native build would run cold; this warm-up builds the target to refill them, unless the Mac finds both caches." >> "$GITHUB_STEP_SUMMARY"
                       echo "${name}: nothing restorable under ${missing}; planned for a native build."
                     else
                       echo "${name}: ccache and CocoaPods caches are restorable."
