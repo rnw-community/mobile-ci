@@ -12,7 +12,7 @@ set -euo pipefail
 # check <python expression over w (the parsed workflow), job(id), step(job, name)>
 check() {
     WORKFLOW="$1" EXPR="$2" python3 - <<'PYTHON'
-import os, sys, yaml
+import os, re, sys, yaml
 w = yaml.safe_load(open(os.environ['WORKFLOW']))
 inputs = w[True]['workflow_call']['inputs']
 secrets = w[True]['workflow_call'].get('secrets', {})
@@ -90,13 +90,14 @@ for platform in ios android; do
 
     case_start "$platform-e2e: e2e-in-plan-job hands the suite to the plan job, but never past e2e-concurrency-group"
     # shellcheck disable=SC2016
-    if out="$(check "$workflow" "[p for p in [
+    if out="$(PLAN="$REPO_ROOT/.github/workflows/expo-base-plan.yml" check "$workflow" "[p for p in [
         inputs['e2e-in-plan-job']['default'] is not False and 'default',
         job('plan')['with']['e2e-artifact-prefix'] != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && format('e2e-$platform{0}', needs.detect.outputs.artifact-scope) || '' }}\" and 'prefix',
         job('plan')['with']['timeout-minutes'] != '\${{ fromJSON(needs.detect.outputs.plan-timeout-minutes) }}' and 'timeout',
         step('detect', 'plan-timeout')['env'] != {'REPACK_TIMEOUT': '\${{ inputs.repack-timeout-minutes }}',
             'E2E_TIMEOUT': \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && inputs.e2e-timeout-minutes || 0 }}\"} and 'timeout env',
-        job('plan')['secrets'].get('simlock-token') != '\${{ secrets.simlock-token }}' and 'token',
+        job('plan')['secrets'].get('simlock-token') != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' && secrets.simlock-token || '' }}\" and 'token',
+        set(re.findall(r'fromJSON\(inputs\.e2e-cache-inputs\)\.([\w-]+)', open(os.environ['PLAN']).read())) - set(inputs),
         \"needs.plan.outputs.test-targets == '[]'\" not in job('cache-pass')['if'] and 'a pass in the plan job is recorded too',
     ] if p]")"; then pass_case; else fail_case "$out"; fi
 
@@ -127,17 +128,18 @@ done
 case_start 'expo-base-plan: the suite runs after the repack, only on a published base, within its own timeout, and releases its leases on every exit path'
 # shellcheck disable=SC2016
 if out="$(check "$REPO_ROOT/.github/workflows/expo-base-plan.yml" "(lambda names, suite: [p for p in [
-    [s for s in ('Unpack app', 'Setup Node for the e2e suite', 'Apply e2e-secrets-env', 'e2e')
+    [s for s in ('Unpack app', 'Setup Node for the e2e suite', 'Apply e2e-secrets-env', 'suite-start', 'e2e')
         if not step('plan', s)['if'].startswith(\"inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'\")],
     names != sorted(names) and names,
     not pinned(suite.get('uses'), 'e2e-suite') and 'uses',
     suite['timeout-minutes'] != '\${{ fromJSON(inputs.e2e-cache-inputs).e2e-timeout-minutes }}' and 'timeout',
+    suite['with']['job-started-at'] != '\${{ steps.suite-start.outputs.epoch }}' and 'the project install counts against the suite',
     step('plan', \"Record this target's plan\")['env']['E2E_PASSED'] != \"\${{ steps.e2e.outcome == 'success' }}\" and 'verdict',
     [s for s in ('Release the devices the suite left leased', 'Upload the e2e report') if step('plan', s)['if'] != \"\${{ always() && steps.e2e.outcome != 'skipped' }}\"],
     step('plan', 'Release the devices the suite left leased')['with']['mode'] != 'release' and 'release mode',
     step('plan', 'Upload the e2e report')['with']['name'] != '\${{ inputs.e2e-artifact-prefix }}-\${{ matrix.name }}' and 'report name',
     '\${{ github.run_id }}-\${{ github.run_attempt }}-\${{ matrix.name }}' not in suite['with']['session'] and 'session',
-] if p])([[s.get('name') for s in job('plan')['steps']].index(n) for n in ('expo-repack', 'Upload the repacked app for the jobs that consume it', 'Unpack app', 'Apply e2e-secrets-env', 'Run the e2e suite', 'Release the devices the suite left leased', \"Record this target's plan\")], step('plan', 'e2e'))")"; then pass_case; else fail_case "$out"; fi
+] if p])([[s.get('name') for s in job('plan')['steps']].index(n) for n in ('expo-repack', 'Upload the repacked app for the jobs that consume it', 'Unpack app', 'Apply e2e-secrets-env', 'Record when the suite started', 'Run the e2e suite', 'Release the devices the suite left leased', \"Record this target's plan\")], step('plan', 'e2e'))")"; then pass_case; else fail_case "$out"; fi
 
 case_start 'both workflows take the same e2e inputs and secret, with the same defaults but the e2e-command target'
 # shellcheck disable=SC2016

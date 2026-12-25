@@ -873,6 +873,12 @@ jobs:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
 
+            - name: Record when the suite started
+              id: suite-start
+              if: inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'
+              shell: bash
+              run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+
             - name: Run the e2e suite
               id: e2e
               if: inputs.e2e-artifact-prefix != '' && steps.base.outputs.found == 'true'
@@ -894,6 +900,7 @@ jobs:
                   capacity-wait-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-capacity-wait-minutes }}
                   full-capacity-wait-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-full-capacity-wait-minutes }}
                   job-timeout-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-timeout-minutes }}
+                  job-started-at: ${{ steps.suite-start.outputs.epoch }}
                   session: ${{ inputs.e2e-artifact-prefix }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.name }}
                   tolerated: ${{ matrix.tolerateTestFailures }}
                   simlock-url: ${{ fromJSON(inputs.e2e-cache-inputs).simlock-url }}

@@ -131,8 +131,8 @@ always()` (or `!cancelled()`) to see a `failed` result:
 | Secret                | Required | Description |
 | --------------------- | -------- | ----------- |
 | `build-secrets-env`   | no       | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported after `build-env` in the `plan`/repack leg (install, `build-command`, fingerprint, re-bundle) and the native `build` job. For what a real build needs but a log must never show: a remote turbo cache token, a Maps API key compiled into the base. Parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md). Only a SHA-256 digest of the entries enters the native key, never a value — so rotating a secret moves the key, and the warm-up ([`seed-native-cache.yml`](seed-native-cache.md)) must be passed the same secret or the two never agree on a key and every pull request takes a native build. |
-| `simlock-token` | **yes** | simlock agent token (`SIMLOCK_TOKEN`) the e2e suite leases simulators with. Reaches only the e2e job's run step. Give each consuming repository its own token. A run that needs it and lacks it fails in `detect`, before anything builds. |
-| `e2e-secrets-env` | no | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported to the e2e job's environment. For test-user passwords and the credentials a suite uses to prepare the backend under test. |
+| `simlock-token` | **yes** | simlock agent token (`SIMLOCK_TOKEN`) the e2e suite leases simulators with. Reaches only the job that runs the suite: the e2e job or, with `e2e-in-plan-job`, the plan job. Give each consuming repository its own token. A run that needs it and lacks it fails in `detect`, before anything builds. |
+| `e2e-secrets-env` | no | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported to the environment of the job that runs the suite: the e2e job or, with `e2e-in-plan-job`, the plan job after the repack. For test-user passwords and the credentials a suite uses to prepare the backend under test. |
 
 Pass them explicitly — `secrets: inherit` would
 hand every repository secret to a third-party workflow.
