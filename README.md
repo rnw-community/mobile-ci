@@ -206,6 +206,9 @@ Removed from actions that stay: `allow-multiline`, `append-to` and the `lines` o
   beside each other while one suite holds the farm; move a `concurrency` group off the calling
   job when you set it. `e2e-retry-engine-failures` runs the tests of a suite that failed on
   engine or farm errors alone once more; a failed assertion never starts it.
+  `seed-native-cache.yml` looks the iOS compile caches up on the Mac before it rebuilds a
+  base. Known limit (#414): after a `force-base` run the older app stays in the app cache and
+  can be published again if the new base is removed; run `force-base` again then.
 
 ## What changed in v5.0.x
 

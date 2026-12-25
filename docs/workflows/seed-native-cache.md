@@ -134,7 +134,7 @@ The warm-up now also plans an iOS target when nothing is restorable under the
 key prefixes its native build restores from — `ccache-ios-<name>-macOS-xcode-<xcode-version>-`
 or `pods-<name>-macOS-xcode-<xcode-version>-`. Such a target is built even
 though its base exists, skips the native-app cache shortcut (which would skip
-the very build that refills the caches), and its publish step finds the base
+the very build that refills the caches) unless the Mac finds both caches, and its publish step finds the base
 already warm and leaves it untouched. The lookup runs on Linux, so a push that
 changes no native surface and evicted nothing still claims no Mac. Expo-lane
 DerivedData is not cached across runs at all, so it is not checked.
@@ -145,6 +145,14 @@ and compression method, and the ccache path is absolute under the Mac
 runner's `github.workspace`, so a lookup from a Linux runner never matches the
 entry a Mac saved and would report every cache missing on every push. An API
 error fails the job.
+
+That API lists only the caches GitHub stores. Runners that save to a cache
+server of their own, such as a fleet with
+[a LAN Actions cache](../self-hosted-runners.md#a-lan-actions-cache-on-the-fleet-no-inputs-needed),
+leave it empty, so there every iOS target reaches the Mac. The Mac therefore
+looks both caches up again, with `lookup-only`, before it compiles: when both
+are restorable it takes the native-app cache shortcut like any other target,
+and compiles only when a cache, or the cached native app, is really gone.
 
 Eviction happens with no push at all, so add a `schedule:` trigger (e.g. daily)
 next to the `push` one: on a scheduled run with every base and cache present
