@@ -12,7 +12,7 @@ set -euo pipefail
 # check <python expression over w (the parsed workflow), job(id), step(job, name)>
 check() {
     WORKFLOW="$1" EXPR="$2" python3 - <<'PYTHON'
-import os, sys, yaml
+import os, re, sys, yaml
 w = yaml.safe_load(open(os.environ['WORKFLOW']))
 inputs = w[True]['workflow_call']['inputs']
 secrets = w[True]['workflow_call'].get('secrets', {})
@@ -23,7 +23,6 @@ def step(job_name, name):
         if s.get('name') == name or s.get('id') == name:
             return s
     sys.exit(f'no step {name!r} in job {job_name!r}')
-import re
 def pinned(uses, action):
     """A self-reference to `action` pinned to a release tag (the tag itself moves with every release)."""
     return re.fullmatch(rf'rnw-community/mobile-ci/actions/{re.escape(action)}@v\d+\.\d+\.\d+', uses or '') is not None
@@ -88,6 +87,36 @@ for platform in ios android; do
         step('e2e', 'run')['with']['targets'] != \"\${{ inputs.e2e-concurrency-group == '' && needs.plan.outputs.test-targets || '[]' }}\" and 'queued targets run one at a time and must not split the farm',
     ] if p]")"; then pass_case; else fail_case "$out"; fi
 
+    case_start "$platform-e2e: e2e-in-plan-job hands the suite to the plan job, but never past e2e-concurrency-group"
+    # shellcheck disable=SC2016
+    if out="$(PLAN="$REPO_ROOT/.github/workflows/expo-base-plan.yml" check "$workflow" "[p for p in [
+        inputs['e2e-in-plan-job']['default'] is not False and 'default',
+        job('plan')['with']['e2e-artifact-prefix'] != \"\${{ needs.detect.outputs.e2e-in-plan == 'true' && format('e2e-$platform{0}', needs.detect.outputs.artifact-scope) || '' }}\" and 'prefix',
+        job('plan')['with']['timeout-minutes'] != '\${{ fromJSON(needs.detect.outputs.plan-timeout-minutes) }}' and 'timeout',
+        step('detect', 'plan-suite')['env']['REQUESTED'] != \"\${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' }}\" and 'condition',
+        job('plan')['secrets'].get('simlock-token') != \"\${{ needs.detect.outputs.e2e-in-plan == 'true' && secrets.simlock-token || '' }}\" and 'token',
+        set(re.findall(r'fromJSON\(inputs\.e2e-cache-inputs\)\.([\w-]+)', open(os.environ['PLAN']).read())) - set(inputs),
+        \"needs.plan.outputs.test-targets == '[]'\" not in job('cache-pass')['if'] and 'a pass in the plan job is recorded too',
+    ] if p]")"; then pass_case; else fail_case "$out"; fi
+
+    case_start "$platform-e2e: the plan job may take the repack's and the suite's minutes, and only the repack's when the suite is not in it"
+    resolved=''
+    for call in 'false auto auto' 'true native native' 'true native auto' 'true repack repack'; do
+        read -r requested first second <<< "$call"
+        dir="$(new_workflow_workspace "$workflow" detect 'Resolve whether the plan job runs the suite')"
+        run_step "$dir" REQUESTED="$requested" REPACK_TIMEOUT=30 E2E_TIMEOUT=60 \
+            TARGETS="[{\"buildStrategy\":\"$first\"},{\"buildStrategy\":\"$second\"}]"
+        resolved="$resolved$(step_output "$dir" enabled) $(step_output "$dir" minutes) "
+    done
+    assert_equals 'false 30 false 30 true 90 true 90 ' "$resolved" 'enabled and minutes' && pass_case
+
+    case_start "$platform-e2e: the plan job runs the same suite as the e2e job"
+    # shellcheck disable=SC2016
+    if out="$(PLAN="$REPO_ROOT/.github/workflows/expo-base-plan.yml" check "$workflow" "(lambda plan, suite: [(k, plan.get(k), suite.get(k)) for k in sorted(plan.keys() | suite.keys())
+        if k not in ('platform', 'app-path', 'session', 'targets', 'job-started-at')
+        and str(plan.get(k)).replace('fromJSON(inputs.e2e-cache-inputs).', 'inputs.') != str(suite.get(k))])(
+        next(s for s in yaml.safe_load(open(os.environ['PLAN']))['jobs']['plan']['steps'] if s.get('id') == 'e2e')['with'], step('e2e', 'run')['with'])")"; then pass_case; else fail_case "$out"; fi
+
     case_start "$platform-e2e: the e2e job gates the cached pass and the status"
     # shellcheck disable=SC2016
     if out="$(check "$workflow" "[p for p in [
@@ -96,13 +125,29 @@ for platform in ios android; do
     ] if p]")"; then pass_case; else fail_case "$out"; fi
 done
 
+case_start 'expo-base-plan: the suite runs after the repack, only on a published base, within its own timeout, and releases its leases on every exit path'
+# shellcheck disable=SC2016
+if out="$(check "$REPO_ROOT/.github/workflows/expo-base-plan.yml" "(lambda names, suite: [p for p in [
+    [s for s in ('Unpack app', 'Setup Node for the e2e suite', 'Apply e2e-secrets-env', 'suite-start', 'e2e')
+        if not step('plan', s)['if'].startswith(\"inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'\")],
+    names != sorted(names) and names,
+    not pinned(suite.get('uses'), 'e2e-suite') and 'uses',
+    suite['timeout-minutes'] != '\${{ fromJSON(inputs.e2e-cache-inputs).e2e-timeout-minutes }}' and 'timeout',
+    suite['with']['job-started-at'] != '\${{ steps.suite-start.outputs.epoch }}' and 'the project install counts against the suite',
+    step('plan', \"Record this target's plan\")['env']['E2E_PASSED'] != \"\${{ steps.e2e.outcome == 'success' }}\" and 'verdict',
+    [s for s in ('Release the devices the suite left leased', 'Upload the e2e report') if step('plan', s)['if'] != \"\${{ always() && steps.e2e.outcome != 'skipped' }}\"],
+    step('plan', 'Release the devices the suite left leased')['with']['mode'] != 'release' and 'release mode',
+    step('plan', 'Upload the e2e report')['with']['name'] != '\${{ inputs.e2e-artifact-prefix }}-\${{ matrix.name }}' and 'report name',
+    '\${{ github.run_id }}-\${{ github.run_attempt }}-\${{ matrix.name }}' not in suite['with']['session'] and 'session',
+] if p])([[s.get('name') for s in job('plan')['steps']].index(n) for n in ('expo-repack', 'Upload the repacked app for the jobs that consume it', 'Unpack app', 'Apply e2e-secrets-env', 'Record when the suite started', 'Run the e2e suite', 'Release the devices the suite left leased', \"Record this target's plan\")], step('plan', 'e2e'))")"; then pass_case; else fail_case "$out"; fi
+
 case_start 'both workflows take the same e2e inputs and secret, with the same defaults but the e2e-command target'
 # shellcheck disable=SC2016
 if out="$(IOS="$REPO_ROOT/.github/workflows/ios-e2e.yml" check "$REPO_ROOT/.github/workflows/android-e2e.yml" "[p for p in [
     (lambda ios: [
         sorted(k for k in ios if k.startswith('e2e-') and not k.startswith('e2e-cache') or k in ('simlock-url',))
             != sorted(k for k in inputs if k.startswith('e2e-') and not k.startswith('e2e-cache') or k in ('simlock-url',)) and 'names',
-        [k for k in ('e2e-dir', 'e2e-node-version', 'e2e-install-command', 'e2e-workers', 'e2e-retries', 'e2e-retry-engine-failures', 'e2e-timeout-minutes', 'e2e-capacity-wait-minutes', 'e2e-full-capacity-wait-minutes', 'e2e-concurrency-group', 'simlock-url')
+        [k for k in ('e2e-dir', 'e2e-node-version', 'e2e-install-command', 'e2e-workers', 'e2e-retries', 'e2e-retry-engine-failures', 'e2e-timeout-minutes', 'e2e-capacity-wait-minutes', 'e2e-full-capacity-wait-minutes', 'e2e-concurrency-group', 'e2e-in-plan-job', 'simlock-url')
             if ios[k].get('default') != inputs[k].get('default')],
         (ios['e2e-command']['default'], inputs['e2e-command']['default']) != ('npx e2e run --target ios', 'npx e2e run --target android') and 'e2e-command',
         'simlock-token' not in secrets and 'secret',

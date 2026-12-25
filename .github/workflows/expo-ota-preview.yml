@@ -476,7 +476,7 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.2.0 # v5.2.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
@@ -506,7 +506,7 @@ jobs:
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.2.0 # v5.2.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -545,7 +545,7 @@ jobs:
             - name: Resolve the runtime versions
               if: inputs.ota-backend == 'eas' || inputs.runtime-version-ios == '' || inputs.runtime-version-android == ''
               id: runtime
-              uses: rnw-community/mobile-ci/actions/ota-runtime-version@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/ota-runtime-version@v5.2.0 # v5.2.0
               with:
                   app-dir: ${{ inputs.app-dir }}
                   platform: ${{ steps.backend.outputs.platform }}
@@ -674,7 +674,7 @@ jobs:
             - name: Generate Expo Updates manifests
               if: inputs.ota-backend != 'eas'
               id: manifest
-              uses: rnw-community/mobile-ci/actions/expo-ota-manifest@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/expo-ota-manifest@v5.2.0 # v5.2.0
               with:
                   dist-dir: ${{ inputs.app-dir }}/dist
                   public-base-url: ${{ steps.paths.outputs.base-url }}
@@ -689,7 +689,7 @@ jobs:
             - name: Publish the EAS update
               if: inputs.ota-backend == 'eas'
               id: eas
-              uses: rnw-community/mobile-ci/actions/eas-update@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/eas-update@v5.2.0 # v5.2.0
               with:
                   app-dir: ${{ inputs.app-dir }}
                   channel: ${{ steps.backend.outputs.channel }}
@@ -707,7 +707,7 @@ jobs:
 
             - name: Publish to GitHub Release
               if: inputs.publish && inputs.ota-backend != 'eas' && steps.head.outputs.stale != 'true'
-              uses: rnw-community/mobile-ci/actions/github-release-publish@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/github-release-publish@v5.2.0 # v5.2.0
               with:
                   source-dir: ${{ inputs.app-dir }}/dist
                   tag: ${{ steps.paths.outputs.tag }}
@@ -934,7 +934,7 @@ jobs:
 
             - name: Update the sticky preview comment
               if: inputs.post-comment && github.event_name == 'pull_request' && steps.result.outputs.skipped-reason != 'stale-head'
-              uses: rnw-community/mobile-ci/actions/pr-preview-comment@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/pr-preview-comment@v5.2.0 # v5.2.0
               with:
                   pr-number: ${{ github.event.pull_request.number }}
                   sections-dir: ${{ runner.temp }}/preview-comment-sections

@@ -28,6 +28,16 @@ on:
                 type: boolean
                 required: false
                 default: false
+            e2e-artifact-prefix:
+                description: >-
+                    Artifact-name prefix for the e2e report. Set, the job that repacks
+                    a target also runs its e2e suite, with the settings in
+                    e2e-cache-inputs, and gets e2e-timeout-minutes of its own for it.
+                    Empty leaves the suite to the caller. Internal opt-in from the e2e
+                    workflows.
+                type: string
+                required: false
+                default: ''
             e2e-cache-inputs:
                 description: Complete e2e workflow inputs as JSON, including test and device configuration.
                 type: string
@@ -228,7 +238,12 @@ on:
                 default: ''
         secrets:
             e2e-secrets-env:
-                description: Test secrets, hashed only for E2E identity, never persisted.
+                description: >-
+                    Test secrets, hashed for E2E identity and, with e2e-artifact-prefix,
+                    exported to the suite after the repack. Never persisted.
+                required: false
+            simlock-token:
+                description: simlock agent token for the suite e2e-artifact-prefix turns on.
                 required: false
             build-secrets-env:
                 description: >-
@@ -242,6 +257,9 @@ on:
             test-targets:
                 description: Targets without a validated E2E pass; empty means every target is covered.
                 value: ${{ jobs.collect.outputs.test-targets }}
+            tested-targets:
+                description: Targets whose e2e suite passed in the plan job.
+                value: ${{ jobs.collect.outputs.tested-targets }}
             cache-targets:
                 description: Non-quarantined cacheable targets that must really run before publication.
                 value: ${{ jobs.collect.outputs.cache-targets }}
@@ -275,7 +293,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Validate platform
@@ -331,7 +349,7 @@ jobs:
 
             - name: Apply build-secrets-env
               id: build-secrets
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.2.0 # v5.2.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -461,13 +479,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.2.0 # v5.2.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.2.0 # v5.2.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -513,7 +531,7 @@ jobs:
 
             - name: expo-native-key
               id: native-key
-              uses: rnw-community/mobile-ci/actions/expo-native-key@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/expo-native-key@v5.2.0 # v5.2.0
               with:
                   platform: ${{ inputs.platform }}
                   working-directory: ${{ matrix.appDir }}
@@ -528,7 +546,7 @@ jobs:
               id: e2e-secrets
               if: inputs.e2e-cache
               continue-on-error: true
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.2.0 # v5.2.0
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
@@ -558,7 +576,7 @@ jobs:
               id: e2e-cache
               if: inputs.e2e-cache && steps.e2e-secrets.outcome == 'success' && steps.e2e-workflows.outcome == 'success' && !matrix.tolerateTestFailures && (matrix.buildStrategy || inputs.build-strategy) != 'native'
               continue-on-error: true
-              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.2.0 # v5.2.0
               with:
                   platform: ${{ inputs.platform }}
                   app-dir: ${{ matrix.appDir }}
@@ -577,7 +595,7 @@ jobs:
             - name: expo-base-binary (fetch)
               id: base
               if: (matrix.buildStrategy || inputs.build-strategy) != 'native' && steps.e2e-cache.outputs.hit != 'true'
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.2.0 # v5.2.0
               with:
                   mode: fetch
                   platform: ${{ inputs.platform }}
@@ -808,8 +826,9 @@ jobs:
                   packages: platform-tools build-tools;${{ inputs.android-build-tools-version }}
 
             - name: expo-repack
+              id: repack
               if: inputs.repack && steps.base.outputs.found == 'true'
-              uses: rnw-community/mobile-ci/actions/expo-repack@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/expo-repack@v5.2.0 # v5.2.0
               with:
                   platform: ${{ inputs.platform }}
                   base-path: ${{ steps.base.outputs.path }}
@@ -835,6 +854,79 @@ jobs:
                   if-no-files-found: error
                   retention-days: 1
 
+            - name: Unpack app
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success' && inputs.platform == 'ios'
+              shell: bash
+              env:
+                  APP_ARTIFACT: ${{ inputs.app-artifact-prefix }}-${{ matrix.name }}
+              run: tar -xzf ".ci-artifacts/${APP_ARTIFACT}/${APP_ARTIFACT}.tar.gz" -C ".ci-artifacts/${APP_ARTIFACT}"
+
+            - name: Setup Node for the e2e suite
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
+              uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+              with:
+                  node-version: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-node-version }}
+
+            - name: Apply e2e-secrets-env
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.2.0 # v5.2.0
+              with:
+                  env: ${{ secrets.e2e-secrets-env }}
+                  label: e2e-secrets-env
+
+            - name: Record when the suite started
+              id: suite-start
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
+              shell: bash
+              run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+            - name: Run the e2e suite
+              id: e2e
+              if: inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'
+              timeout-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-timeout-minutes }}
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
+              with:
+                  mode: run
+                  platform: ${{ inputs.platform }}
+                  e2e-dir: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-dir }}
+                  install-command: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-install-command }}
+                  command: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-command }}
+                  app-path: ${{ github.workspace }}/.ci-artifacts/${{ inputs.app-artifact-prefix }}-${{ matrix.name }}/${{ inputs.platform == 'ios' && 'Base.app' || 'app-release.apk' }}
+                  app-id: ${{ matrix.appId }}
+                  target: ${{ matrix.name }}
+                  targets: ${{ inputs.targets }}
+                  workers: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-workers }}
+                  retries: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-retries }}
+                  retry-engine-failures: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-retry-engine-failures }}
+                  capacity-wait-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-capacity-wait-minutes }}
+                  full-capacity-wait-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-full-capacity-wait-minutes }}
+                  job-timeout-minutes: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-timeout-minutes }}
+                  job-started-at: ${{ steps.suite-start.outputs.epoch }}
+                  session: ${{ inputs.e2e-artifact-prefix }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.name }}
+                  tolerated: ${{ matrix.tolerateTestFailures }}
+                  simlock-url: ${{ fromJSON(inputs.e2e-cache-inputs).simlock-url }}
+                  simlock-token: ${{ secrets.simlock-token }}
+
+            - name: Release the devices the suite left leased
+              if: ${{ always() && steps.e2e.outcome != 'skipped' }}
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
+              with:
+                  mode: release
+                  platform: ${{ inputs.platform }}
+                  e2e-dir: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-dir }}
+                  simlock-url: ${{ fromJSON(inputs.e2e-cache-inputs).simlock-url }}
+                  simlock-token: ${{ secrets.simlock-token }}
+
+            - name: Upload the e2e report
+              if: ${{ always() && steps.e2e.outcome != 'skipped' }}
+              uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+              with:
+                  name: ${{ inputs.e2e-artifact-prefix }}-${{ matrix.name }}
+                  path: ${{ fromJSON(inputs.e2e-cache-inputs).e2e-dir }}/.e2e
+                  retention-days: ${{ fromJSON(inputs.e2e-cache-inputs).artifact-retention-days }}
+                  include-hidden-files: true
+                  if-no-files-found: warn
+
             - name: Record this target's plan
               shell: bash
               env:
@@ -851,6 +943,7 @@ jobs:
                   CACHE_HIT: ${{ steps.e2e-cache.outputs.hit }}
                   CACHE_KEY: ${{ steps.e2e-cache.outputs.key }}
                   CACHE_RUN_URL: ${{ steps.e2e-cache.outputs.run-url }}
+                  E2E_PASSED: ${{ steps.e2e.outcome == 'success' }}
                   PLAN_ARTIFACT: ${{ inputs.plan-artifact-prefix }}-${{ matrix.name }}
               run: |
                   set -euo pipefail
@@ -873,8 +966,9 @@ jobs:
                         --arg cacheKey "${CACHE_KEY:-}" \
                         --arg cacheRunUrl "${CACHE_RUN_URL:-}" \
                         --argjson cacheHit "${CACHE_HIT:-false}" \
+                        --argjson e2ePassed "${E2E_PASSED:-false}" \
                         --arg planArtifact "$PLAN_ARTIFACT" \
-                     '$target + {nativeKey: $key, fingerprint: $fingerprint, configHash: $configHash, needsNative: $needsNative, planArtifact: $planArtifact, e2eCacheKey: $cacheKey, e2eCacheHit: $cacheHit, e2eCacheRunUrl: $cacheRunUrl}' \
+                     '$target + {nativeKey: $key, fingerprint: $fingerprint, configHash: $configHash, needsNative: $needsNative, planArtifact: $planArtifact, e2eCacheKey: $cacheKey, e2eCacheHit: $cacheHit, e2eCacheRunUrl: $cacheRunUrl, e2ePassed: $e2ePassed}' \
                      > .ci-artifacts/plan/plan.json
                   {
                     if [ "${CACHE_HIT:-}" = 'true' ]; then
@@ -919,11 +1013,12 @@ jobs:
         outputs:
             targets: ${{ steps.collect.outputs.targets }}
             test-targets: ${{ steps.collect.outputs.test-targets }}
+            tested-targets: ${{ steps.collect.outputs.tested-targets }}
             cache-targets: ${{ steps.collect.outputs.cache-targets }}
             cached-targets: ${{ steps.collect.outputs.cached-targets }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -953,7 +1048,8 @@ jobs:
                     exit 1
                   fi
                   {
-                    echo "test-targets=$(jq -c 'map(select(.e2eCacheHit != true))' <<< "$plans")"
+                    echo "test-targets=$(jq -c 'map(select(.e2eCacheHit != true and .e2ePassed != true))' <<< "$plans")"
+                    echo "tested-targets=$(jq -c 'map(select(.e2ePassed == true))' <<< "$plans")"
                     echo "cache-targets=$(jq -c 'map(select(.e2eCacheHit != true and (.e2eCacheKey // "") != "" and .tolerateTestFailures != true))' <<< "$plans")"
                     echo "cached-targets=$(jq -c 'map(select(.e2eCacheHit == true))' <<< "$plans")"
                     echo "plans=$plans"
@@ -963,7 +1059,7 @@ jobs:
                   echo "Targets needing a native build: $(jq -r 'map(.name) | join(", ") | if . == "" then "(none)" else . end' <<< "$targets")"
 
             - name: assert-distinct-fingerprints
-              uses: rnw-community/mobile-ci/actions/assert-distinct-fingerprints@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/assert-distinct-fingerprints@v5.2.0 # v5.2.0
               with:
                   platform: ${{ inputs.platform }}
                   plans: ${{ steps.collect.outputs.plans }}

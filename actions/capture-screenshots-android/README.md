@@ -102,12 +102,12 @@ that restarts adbd and drops a TCP serial's connection) retry
 ```yaml
 - name: Start Redroid
   id: redroid
-  uses: rnw-community/mobile-ci/actions/redroid-container@v5.1.0 # v5.1.0
+  uses: rnw-community/mobile-ci/actions/redroid-container@v5.2.0 # v5.2.0
   with:
       mode: start
       container-name: redroid-screenshots-${{ strategy.job-index }}
 
-- uses: rnw-community/mobile-ci/actions/capture-screenshots-android@v5.1.0 # v5.1.0
+- uses: rnw-community/mobile-ci/actions/capture-screenshots-android@v5.2.0 # v5.2.0
   with:
       android-serial: ${{ steps.redroid.outputs.android-serial }}
       apk-path: .ci-artifacts/store-screenshots-apk-bare/app-release.apk
@@ -125,7 +125,7 @@ that restarts adbd and drops a TCP serial's connection) retry
 
 - name: Teardown Redroid
   if: always()
-  uses: rnw-community/mobile-ci/actions/redroid-container@v5.1.0 # v5.1.0
+  uses: rnw-community/mobile-ci/actions/redroid-container@v5.2.0 # v5.2.0
   with:
       mode: teardown
       container-name: redroid-screenshots-${{ strategy.job-index }}
@@ -139,20 +139,20 @@ leak into, or come from, another job's AVD on a persistent host:
 ```yaml
 - name: Start emulator
   id: emulator
-  uses: rnw-community/mobile-ci/actions/android-emulator@v5.1.0 # v5.1.0
+  uses: rnw-community/mobile-ci/actions/android-emulator@v5.2.0 # v5.2.0
   with:
       mode: start
       avd-name: mobile-ci-screenshots
       wipe-data: 'true'
 
-- uses: rnw-community/mobile-ci/actions/capture-screenshots-android@v5.1.0 # v5.1.0
+- uses: rnw-community/mobile-ci/actions/capture-screenshots-android@v5.2.0 # v5.2.0
   with:
       android-serial: ${{ steps.emulator.outputs.android-serial }}
       # ...the same inputs as above
 
 - name: Stop emulator
   if: always()
-  uses: rnw-community/mobile-ci/actions/android-emulator@v5.1.0 # v5.1.0
+  uses: rnw-community/mobile-ci/actions/android-emulator@v5.2.0 # v5.2.0
   with:
       mode: stop
 ```

@@ -109,7 +109,7 @@ between a release and the next version being created); pass
       chmod 600 "$key_path"
       echo "KEY_PATH=$key_path" >> "$GITHUB_ENV"
 
-- uses: rnw-community/mobile-ci/actions/asc-dedupe-screenshots@v5.1.0 # v5.1.0
+- uses: rnw-community/mobile-ci/actions/asc-dedupe-screenshots@v5.2.0 # v5.2.0
   id: dedupe
   with:
       app-id: com.example.app

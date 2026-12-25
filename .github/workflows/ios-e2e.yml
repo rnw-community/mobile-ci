@@ -212,6 +212,19 @@ on:
                 type: number
                 required: false
                 default: 5
+            e2e-in-plan-job:
+                description: >-
+                    Run the suite of a target with a published base in the job that
+                    repacks it, on repack-runner-labels, so a warm run waits for one
+                    runner less. The job may take repack-timeout-minutes plus
+                    e2e-timeout-minutes, and the suite also sees build-env and
+                    build-secrets-env. A target with no base still builds natively and
+                    is tested by the E2E suite job, but only once every suite in a plan
+                    job has passed. Ignored with e2e-concurrency-group, whose queue
+                    belongs to the E2E suite job.
+                type: boolean
+                required: false
+                default: false
             e2e-concurrency-group:
                 description: >-
                     Concurrency group of the e2e job alone. Runs that share it take
@@ -437,9 +450,9 @@ on:
             e2e-secrets-env:
                 description: >-
                     Masked newline-separated KEY=VALUE entries (KEY<<DELIMITER for
-                    a multi-line value) exported to the e2e job's environment. For
-                    test-user passwords and the credentials a suite uses to prepare
-                    the backend under test.
+                    a multi-line value) exported to the environment of the job
+                    that runs the suite. For test-user passwords and the credentials a
+                    suite uses to prepare the backend under test.
                 required: false
             simlock-token:
                 description: >-
@@ -477,13 +490,15 @@ jobs:
             build-strategy: ${{ steps.build-strategy.outputs.strategy }}
             targets: ${{ steps.targets.outputs.targets }}
             artifact-scope: ${{ steps.targets.outputs.artifact-scope }}
+            e2e-in-plan: ${{ steps.plan-suite.outputs.enabled }}
+            plan-timeout-minutes: ${{ steps.plan-suite.outputs.minutes }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Validate the e2e call
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
               with:
                   mode: validate
                   platform: ios
@@ -495,7 +510,7 @@ jobs:
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.1.0 # v5.1.0
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.2.0 # v5.2.0
               id: affected
               with:
                   turbo-version: ${{ inputs.turbo-version }}
@@ -593,6 +608,21 @@ jobs:
                     echo "artifact-scope=${CALL_SCOPE:+-$CALL_SCOPE-}"
                   } >> "$GITHUB_OUTPUT"
 
+            - name: Resolve whether the plan job runs the suite
+              id: plan-suite
+              shell: bash
+              env:
+                  REQUESTED: ${{ inputs.e2e-in-plan-job && inputs.e2e-concurrency-group == '' }}
+                  TARGETS: ${{ steps.targets.outputs.targets }}
+                  REPACK_TIMEOUT: ${{ inputs.repack-timeout-minutes }}
+                  E2E_TIMEOUT: ${{ inputs.e2e-timeout-minutes }}
+              run: |
+                  enabled=$(jq --argjson requested "$REQUESTED" '$requested and any(.[]; .buildStrategy != "native")' <<< "$TARGETS")
+                  minutes=$REPACK_TIMEOUT
+                  if [ "$enabled" = true ]; then minutes=$((REPACK_TIMEOUT + E2E_TIMEOUT)); fi
+                  echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+                  echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+
     plan:
         name: Plan the build strategy
         needs: detect
@@ -601,11 +631,12 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.2.0 # v5.2.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
             e2e-cache: ${{ inputs.e2e-result-cache && needs.detect.outputs.forced != 'true' && github.event_name != 'workflow_dispatch' }}
+            e2e-artifact-prefix: ${{ needs.detect.outputs.e2e-in-plan == 'true' && format('e2e-ios{0}', needs.detect.outputs.artifact-scope) || '' }}
             e2e-cache-inputs: ${{ toJSON(inputs) }}
             e2e-cache-test-paths: ${{ inputs.e2e-cache-test-paths }}
             e2e-cache-state-command: ${{ inputs.e2e-cache-state-command }}
@@ -615,7 +646,7 @@ jobs:
             targets: ${{ needs.detect.outputs.targets }}
             build-strategy: ${{ needs.detect.outputs.build-strategy }}
             runner-labels: ${{ inputs.repack-runner-labels }}
-            timeout-minutes: ${{ inputs.repack-timeout-minutes }}
+            timeout-minutes: ${{ fromJSON(needs.detect.outputs.plan-timeout-minutes) }}
             app-artifact-prefix: ios-e2e-app${{ needs.detect.outputs.artifact-scope }}
             plan-artifact-prefix: ios-e2e-plan${{ needs.detect.outputs.artifact-scope }}
             toolchain: xcode-${{ inputs.xcode-version }}-${{ inputs.xcode-build }}${{ inputs.rct-use-prebuilt-rncore && '-rncore' || '' }}${{ inputs.rct-use-rn-dep && '-rndep' || '' }}${{ inputs.expo-use-precompiled-modules && '-precompiled' || '' }}
@@ -638,6 +669,7 @@ jobs:
         secrets:
             build-secrets-env: ${{ secrets.build-secrets-env }}
             e2e-secrets-env: ${{ secrets.e2e-secrets-env }}
+            simlock-token: ${{ needs.detect.outputs.e2e-in-plan == 'true' && secrets.simlock-token || '' }}
 
     build:
         name: Build
@@ -664,7 +696,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -705,7 +737,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.2.0 # v5.2.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -835,13 +867,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.2.0 # v5.2.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.2.0 # v5.2.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -872,7 +904,7 @@ jobs:
 
             - name: setup-xcode-pinned
               id: xcode
-              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.2.0 # v5.2.0
               with:
                   version: ${{ inputs.xcode-version }}
                   build: ${{ inputs.xcode-build }}
@@ -886,7 +918,7 @@ jobs:
 
             - name: Restore the React Native prebuilt cache
               id: rn-prebuilts
-              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.2.0 # v5.2.0
               with:
                   app-dir: ${{ matrix.appDir }}
 
@@ -912,7 +944,7 @@ jobs:
                   eval "$PREBUILD_COMMAND"
 
             - name: setup-ccache-ios (restore)
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.2.0 # v5.2.0
               with:
                   mode: restore
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -925,7 +957,7 @@ jobs:
 
             - name: build-ios-app
               id: build
-              uses: rnw-community/mobile-ci/actions/build-ios-app@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/build-ios-app@v5.2.0 # v5.2.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   workspace: ${{ matrix.workspace }}
@@ -950,7 +982,7 @@ jobs:
                   key: ${{ steps.rn-prebuilts.outputs.cache-key }}
 
             - name: setup-ccache-ios (save)
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.2.0 # v5.2.0
               with:
                   mode: save
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -975,7 +1007,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native'
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.2.0 # v5.2.0
               with:
                   mode: publish
                   platform: ios
@@ -1059,7 +1091,7 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.test-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Record when the job started
@@ -1093,13 +1125,13 @@ jobs:
                   APP_ARTIFACT: ios-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
               run: tar -xzf ".ci-artifacts/${APP_ARTIFACT}/${APP_ARTIFACT}.tar.gz" -C ".ci-artifacts/${APP_ARTIFACT}"
             - name: Apply e2e-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.2.0 # v5.2.0
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
             - name: Run the e2e suite
               id: run
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
               with:
                   mode: run
                   platform: ios
@@ -1123,7 +1155,7 @@ jobs:
                   simlock-token: ${{ secrets.simlock-token }}
             - name: Release the devices the suite left leased
               if: ${{ always() && steps.run.outcome != 'skipped' }}
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
               with:
                   mode: release
                   platform: ios
@@ -1143,7 +1175,7 @@ jobs:
     cache-pass:
         name: Record E2E pass
         needs: [detect, plan, build, e2e]
-        if: ${{ !cancelled() && needs.plan.result == 'success' && needs.e2e.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && needs.plan.outputs.cache-targets != '[]' }}
+        if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.e2e.result == 'success' || needs.plan.outputs.test-targets == '[]') && (needs.build.result == 'success' || needs.build.result == 'skipped') && needs.plan.outputs.cache-targets != '[]' }}
         runs-on: ${{ fromJSON(inputs.control-runner-labels) }}
         timeout-minutes: 5
         strategy:
@@ -1153,12 +1185,12 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.cache-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Save the successful test contract
               continue-on-error: true
-              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.1.0 # v5.1.0
+              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.2.0 # v5.2.0
               with:
                   mode: publish
                   platform: ios
@@ -1186,6 +1218,7 @@ jobs:
                   TEST_RESULT: ${{ needs.e2e.result }}
                   TEST_TARGETS: ${{ needs.plan.outputs.test-targets }}
                   CACHED_TARGETS: ${{ needs.plan.outputs.cached-targets }}
+                  TESTED_TARGETS: ${{ needs.plan.outputs.tested-targets }}
               run: |
                   result=failed
                   trap 'echo "result=$result" >> "$GITHUB_OUTPUT"' EXIT
@@ -1216,12 +1249,19 @@ jobs:
                     exit 1
                   fi
                   if [ "${TEST_TARGETS:-}" = '[]' ] && [ "$NATIVE_TARGETS" = '[]' ] && [ "$BUILD_RESULT" = 'skipped' ] && [ "$TEST_RESULT" = 'skipped' ]; then
-                    if ! jq -e 'length > 0 and all(.[]; .e2eCacheHit == true and (.e2eCacheKey | test("^[0-9a-f]{64}$")) and (.e2eCacheRunUrl | type == "string" and length > 0))' <<< "${CACHED_TARGETS:-[]}" > /dev/null; then
+                    if ! jq -es '(add | length > 0) and all(.[0][]; .e2eCacheHit == true and (.e2eCacheKey | test("^[0-9a-f]{64}$")) and (.e2eCacheRunUrl | type == "string" and length > 0)) and all(.[1][]; .e2ePassed == true)' <<< "${CACHED_TARGETS:-[]} ${TESTED_TARGETS:-[]}" > /dev/null; then
                       echo '::error::Empty test matrix without complete validated pass records.'
                       exit 1
                     fi
                     result=passed
-                    summary "### iOS E2E: passed (content-addressed cache)"
+                    if [ "${TESTED_TARGETS:-[]}" = '[]' ]; then
+                      summary "### iOS E2E: passed (content-addressed cache)"
+                    else
+                      evidence='e2e suite, in the plan job'
+                      if [ "$DETECT_FORCED" = 'true' ]; then evidence="forced by the \`${FORCE_LABEL}\` label"; fi
+                      echo "Passed: e2e suite, in the plan job."
+                      summary "### iOS E2E: passed (${evidence})"
+                    fi
                     jq -r '.[] | "- \(.name): [successful producer run](\(.e2eCacheRunUrl))"' <<< "$CACHED_TARGETS" >> "$GITHUB_STEP_SUMMARY"
                     exit 0
                   fi

@@ -93,6 +93,7 @@ the key.
 | `e2e-capacity-wait-minutes`     | no       | `10`                                               | How long the suite waits for a busy farm to free half the devices an idle farm would give it, before failing as infrastructure. |
 | `e2e-full-capacity-wait-minutes` | no       | `5`                                                | How long the suite, with at least half its devices free, keeps waiting for all of them before it starts with fewer workers. The workers are fixed for the whole run, so one started short stays short; `0` starts at once. Both waits stop at the `e2e-timeout-minutes` deadline. |
 | `e2e-concurrency-group` | no | `''` | Concurrency group of the `E2E suite` job alone. Calls that share it take the farm one at a time, first in first out (`queue: max`), at full width, while their detect, plan, repack and build run beside each other. Put the group here, not on the calling job: a group there also holds the queue while the app is planned and repacked, and the farm idles, and GitHub cancels a call that sets the same group in both places as a deadlock. Several `targets` in one call queue behind each other too. Empty never queues. |
+| `e2e-in-plan-job` | no | `false` | Run the suite of a target with a published base in the job that repacks it, so a warm run waits for one runner less. That job runs on `repack-runner-labels` (`e2e-runner-labels` applies to the `E2E suite` job only) and may take `repack-timeout-minutes` plus `e2e-timeout-minutes`. A target with no base still builds natively and is tested by the `E2E suite` job. With several targets, the native builds of the others start only once every suite in a plan job has passed, and each suite plans its share of the farm for all targets of the call. The suite shares its job with the install and the repack, so it also sees `build-env` and `build-secrets-env`; `e2e-secrets-env` is exported only after the repack. Ignored when `e2e-concurrency-group` is set, because that queue belongs to the `E2E suite` job. |
 | `simlock-url`                   | **yes** | `''`                                      | Base URL of the simlock gateway or worker (`SIMLOCK_URL`), reachable from `e2e-runner-labels`. |
 | `node-version`                  | no       | `22.x`                                             | Node version for `actions/setup-node`. |
 | `install-command`               | no       | `yarn install --immutable`                         | JS dependency install command. |
@@ -112,7 +113,7 @@ the key.
 | `repack-env`                    | no       | `''`                                               | Newline-separated `KEY=VALUE` pairs exported for the re-bundle, so the consumer's `app.config` writes this build's API URL, version and build number into the repacked APK. |
 | `expect-config`                 | no       | `''`                                               | Newline-separated `<dotted.path>=<value>` assertions the repacked APK's embedded `app.config` must satisfy exactly. Every value `repack-env` is expected to have rewritten belongs here: a config rewrite nobody checked is a repack nobody can trust. |
 | `repack-app-version`            | no       | `0.7.2`                                            | Pinned `@expo/repack-app` npm version. |
-| `repack-timeout-minutes`        | no       | `30`                                               | `plan`/repack job timeout. |
+| `repack-timeout-minutes`        | no       | `30`                                               | `plan`/repack job timeout. With `e2e-in-plan-job`, `e2e-timeout-minutes` is added to it. |
 | `android-build-tools-dir`       | no       | `''`                                               | Path to the Android SDK build-tools directory holding `zipalign` and `apksigner`, used by the repack job. Leave empty to use the `android-build-tools-version` directory the repack job installs under the SDK (`$ANDROID_SDK_ROOT/build-tools/<version>`); a version the SDK does not hold fails the repack, naming the path. |
 | `android-build-tools-version`   | no       | `35.0.0`                                           | Android build-tools version the repack job installs via `android-actions/setup-android`, for the `zipalign` and `apksigner` a repacked APK is aligned and signed with. The Gradle build installs whatever its `compileSdkVersion` resolves to; the repack job never runs Gradle, so it asks for build-tools explicitly. |
 | `android-keystore-path`         | no       | `android/app/debug.keystore`                       | Keystore, relative to a target's `appDir`, the repacked APK is signed with. The default is the React Native debug keystore an `expo prebuild` app ships and Gradle signs its release build with — sign the repack with anything else and the emulator refuses to install it over the base. These are the published debug-keystore constants, not secrets; a release key belongs in [`native-publish.yml`](native-publish.md), never here. Empty leaves `@expo/repack-app`'s own default in place. |
@@ -157,8 +158,8 @@ always()` (or `!cancelled()`) to see a `failed` result:
 | Secret                | Required | Description |
 | --------------------- | -------- | ----------- |
 | `build-secrets-env`   | no       | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported after `build-env` in the `plan`/repack leg (install, `build-command`, fingerprint, re-bundle) and the native `build` job. For what a real build needs but a log must never show: a remote turbo cache token, a Maps API key compiled into the base. Parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md). Only a SHA-256 digest of the entries enters the native key, never a value — so rotating a secret moves the key, and the warm-up ([`seed-native-cache.yml`](seed-native-cache.md)) must be passed the same secret or the two never agree on a key and every pull request takes a native build. |
-| `e2e-secrets-env` | no | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported to the e2e job's environment. For test-user passwords and the credentials a suite uses to prepare the backend under test. |
-| `simlock-token` | **yes** | simlock agent token (`SIMLOCK_TOKEN`) the e2e suite leases Android devices with. Reaches only the e2e job's run and lease-release steps. Give each consuming repository its own token. A run that needs it and lacks it fails in `detect`, before anything builds. |
+| `e2e-secrets-env` | no | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported to the environment of the jobs that run a suite: the e2e job and, with `e2e-in-plan-job`, the plan job after the repack. For test-user passwords and the credentials a suite uses to prepare the backend under test. |
+| `simlock-token` | **yes** | simlock agent token (`SIMLOCK_TOKEN`) the e2e suite leases Android devices with. Reaches only jobs that run a suite: the e2e job and, with `e2e-in-plan-job`, the plan job. Give each consuming repository its own token. A run that needs it and lacks it fails in `detect`, before anything builds. |
 
 Pass them explicitly — `secrets: inherit` would
 hand every repository secret to a third-party workflow.
@@ -166,7 +167,7 @@ hand every repository secret to a third-party workflow.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
         with:
             targets: ...
             e2e-dir: e2e
@@ -281,7 +282,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]
@@ -319,7 +320,7 @@ A repository that copied a simlock provider into its e2e project (budgie's
    workflow installs the package from that tag.
 4. A job of your own that typechecks or runs the e2e project outside these
    workflows (a `tsc` check on pull requests) installs the package first, after
-   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.1.0/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.1.0 e2e`, or the
+   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.2.0/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.2.0 e2e`, or the
    [`e2e-simlock-install`](../../actions/e2e-simlock-install/README.md) action.
 
 ## Build strategy
@@ -471,7 +472,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
 ```
 
 - `contents: read` — checkout.
@@ -505,7 +506,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]
@@ -535,7 +536,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":""}]
@@ -582,7 +583,7 @@ on:
 jobs:
     e2e:
         if: github.event.action != 'labeled' || github.event.label.name == 'e2e:force'
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
         with:
             e2e-dir: e2e
             simlock-url: https://simlock.example.com
@@ -615,7 +616,7 @@ jobs:
         outputs:
             affected: ${{ steps.affected.outputs.affected }}
         steps:
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.1.0 # v5.1.0
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.2.0 # v5.2.0
               id: affected
               with:
                   checkout: true
@@ -624,7 +625,7 @@ jobs:
                   always-affected: ${{ github.event_name != 'pull_request' }}
     e2e:
         needs: affected
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.1.0 # v5.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
         with:
             affected: ${{ needs.affected.outputs.affected }}
 ```
