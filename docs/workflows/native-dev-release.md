@@ -166,10 +166,15 @@ that tag, never a stale copy from an earlier attempt.
 ### The `/releases/latest` trap
 
 Dev releases are ordinary (non-prerelease) published GitHub Releases, but
-they are published with `--latest=false`, so they never become the
-repository's latest release. `GET /repos/<owner>/<repo>/releases/latest` and
-the `/releases/latest` web page therefore stay on the repository's own latest
-release and don't return a dev build.
+they are published with `--latest=false`. While another release holds the
+"latest" mark, a new dev build doesn't take it, so
+`GET /repos/<owner>/<repo>/releases/latest` and the `/releases/latest` web page
+stay on the repository's own release. The flag doesn't take the mark away from
+a dev build that already holds it, for example one published by an older
+version of this workflow: run `gh release edit <tag> --latest` on the right
+release once. In a repository that has only dev releases, GitHub can still
+return one of them.
+
 **Always list releases and filter by tag prefix client-side** — never rely
 on `/releases/latest` to find "the latest dev build for platform X".
 
