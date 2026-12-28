@@ -30,7 +30,7 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then pass_case; 
 case_start 'a Mac registered by hand passes with a label of its own, whatever that label says'
 validate E2E_LABELS='["self-hosted","my-mac"]' BUILD_LABELS='["self-hosted","macOS","ARM64"]'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then
-    validate E2E_LABELS='["macOS","linux-cross-build"]' BUILD_LABELS='["macOS","linux-cross-build"]'
+    validate E2E_LABELS='["self-hosted","linux-cross-build"]' BUILD_LABELS='["self-hosted","linux-cross-build"]'
     if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then pass_case; fi
 fi
 
@@ -49,10 +49,12 @@ while IFS='|' read -r change needle; do
 done <<'CASES'
 E2E_LABELS=|e2e-runner-labels is empty
 E2E_LABELS=["ubuntu-latest"]|which is not a Mac
+E2E_LABELS=["self-hosted","Linux"]|which is not a Mac
 E2E_LABELS=["self-hosted","trf-linux-amd64-2x4"]|which is not a Mac
 E2E_LABELS=my-mac|e2e-runner-labels is not a JSON array
 E2E_LABELS=[["self-hosted","macos-maestro"]]|e2e-runner-labels is not a JSON array
-E2E_LABELS=["self-hosted",""]|e2e-runner-labels is not a JSON array
+E2E_LABELS={"runner":"macos-maestro"}|e2e-runner-labels is not a JSON array
+E2E_LABELS=["self-hosted"," "]|e2e-runner-labels is not a JSON array
 E2E_LABELS=[]|e2e-runner-labels is empty
 REPACK_LABELS=ubuntu-latest|repack-runner-labels is not a JSON array
 BUILD_LABELS=["ubuntu-latest"]|build-runner-labels is ["ubuntu-latest"], which is not a Mac
@@ -86,7 +88,10 @@ wanted = {
     'Install the app on the simulator': "inputs.simulator-device != ''",
     'Delete the simulator': "${{ always() && inputs.simulator-device != '' && steps.simulator.outcome != 'skipped' }}",
 }
+names = [step.get('name') for step in workflow['jobs']['e2e']['steps']]
 problems = [f'{name}: {conditions.get(name)!r}' for name, condition in wanted.items() if conditions.get(name) != condition]
+if names.index('Apply e2e-secrets-env') > names.index('Install the app on the simulator'):
+    problems.append('a secret named E2E_DEVICE would replace the simulator')
 if call['inputs']['simulator-device']['default'] != '':
     problems.append('simulator-device must default to the farm')
 print('\n'.join(problems))
