@@ -22,7 +22,7 @@ the section that matches your task; skip the other.
 - `docs/workflows/<name>.md` — full input/secret/permission reference per
   reusable workflow, one file per workflow in `.github/workflows/`, each with a
   `### Minimal` and a `### Full` example.
-- `docs/examples/` — complete caller workflows for four app shapes (public
+- `docs/examples/` — complete caller workflows for five app shapes (one Mac, public
   Expo, private multi-brand Expo, pure Swift/Xcode, RN packages monorepo).
 - `docs/self-hosted-runners.md` — self-hosted host provisioning guide (macOS
   Xcode pools, x86_64 Linux KVM hosts, `linux-aarch64` Redroid hosts, prewarm
@@ -344,7 +344,8 @@ simlock farm for devices. An Android store capture adds x86_64 Linux with
 `/dev/kvm` or `linux-aarch64` with Docker, `binder_linux` and privileged
 containers. Read [docs/self-hosted-runners.md](docs/self-hosted-runners.md)
 before wiring a pipeline: it covers the Xcode install layout, which pool a job
-belongs on, and the Android capture hosts.
+belongs on, and the Android capture hosts. With a single Mac, `ios-e2e.yml` takes
+`simulator-device` instead of a farm: [docs/one-mac.md](docs/one-mac.md).
 
 ### Minimal consumer snippet
 

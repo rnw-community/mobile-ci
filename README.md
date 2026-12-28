@@ -118,7 +118,7 @@ See [docs/workflows/ios-e2e.md](docs/workflows/ios-e2e.md) for the
 full input reference, and the same doc's siblings under
 [docs/workflows/](docs/workflows/) for `android-e2e.yml` and the rest —
 each has a **Minimal** and a **Full** example. Complete caller workflows for
-four app shapes are in [docs/examples/](docs/examples/README.md); CI lints them
+five app shapes are in [docs/examples/](docs/examples/README.md); CI lints them
 and checks every input, secret and permission against this commit.
 
 ## Which workflow do I need?
@@ -767,6 +767,9 @@ provisioning: the x86_64 Linux pool the repack path runs on, macOS Xcode
 pools, Linux `linux-aarch64` Redroid hosts, the Redroid prewarm manifest
 format, and the repo variables this repo's own maintainer-only fleet self-test
 job reads.
+
+With a single Mac, `ios-e2e.yml` needs neither the Linux pool nor the farm: see
+[docs/one-mac.md](docs/one-mac.md).
 
 ## Repo practices
 

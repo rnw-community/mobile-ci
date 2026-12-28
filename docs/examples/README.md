@@ -1,6 +1,6 @@
 # Example caller workflows
 
-Complete workflows for four app shapes, each a file you copy into the app
+Complete workflows for five app shapes, each a file you copy into the app
 repository's `.github/workflows/` and edit (paths, app ids, schemes, brands).
 Every file is pinned `@v5.2.0 # v5.2.0` and grants exactly the `permissions:`
 its calls need. A repository whose policy (or `zizmor`'s `unpinned-uses`)
@@ -47,6 +47,12 @@ Markdown docs.
 | --- | --- | --- |
 | [`e2e.yml`](rn-packages-monorepo/e2e.yml) | pull request, push, nightly | One `ios-e2e.yml` / `android-e2e.yml` call per platform for every package: `buildStrategy: native` for the bare apps, one suite quarantined with `tolerateTestFailures`. |
 | [`pr-closed.yml`](rn-packages-monorepo/pr-closed.yml) | PR closed | `pr-closed-cleanup-reusable.yml`: frees the shared fleet from a closed PR's runs. |
+
+## (e) Expo app with one Mac — [`one-mac-expo-app/`](one-mac-expo-app/)
+
+| File | Trigger | What it does |
+| --- | --- | --- |
+| [`e2e.yml`](one-mac-expo-app/e2e.yml) | pull request, push to `main` | `ios-e2e.yml` with `simulator-device`: GitHub-hosted Linux repacks, and one Mac builds and runs the suite on its own simulator. No simlock farm. Setup in [docs/one-mac.md](../one-mac.md). |
 
 ## Permissions at a glance
 

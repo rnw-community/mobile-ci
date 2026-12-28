@@ -1,0 +1,37 @@
+# Expo app, one Mac: iOS e2e on every pull request with one Apple silicon Mac
+# and GitHub-hosted Linux. No simlock farm and no second machine. Copy to
+# .github/workflows/e2e.yml in the app repository; docs/one-mac.md has the rest
+# of the setup, the e2e/ project included.
+#
+# A pull request does not compile native code: the run on main publishes the
+# app it built, and pull requests put their JavaScript into it on Linux. Only a
+# native change compiles on the Mac again. See docs/repack.md.
+name: E2E
+
+on:
+    pull_request:
+    push:
+        branches: [main]
+
+permissions: {}
+
+jobs:
+    ios:
+        # Code from a fork never runs on your Mac.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        permissions:
+            contents: read
+            packages: write
+            actions: read
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        with:
+            targets: >-
+                [{"name":"app","appDir":".","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.myapp","prebuildCommand":"npx expo prebuild -p ios"}]
+            e2e-dir: e2e
+            install-command: npm ci
+            # A simulator inside the Mac's runner, instead of simlock-url.
+            simulator-device: iPhone 17 Pro
+            # The labels of your Mac's runners. These are the ones `fleet setup` registers.
+            build-runner-labels: '["self-hosted","macos-builder"]'
+            e2e-runner-labels: '["self-hosted","macos-maestro"]'
+            repack-runner-labels: '["ubuntu-latest"]'

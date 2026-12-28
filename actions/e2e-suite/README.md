@@ -101,7 +101,7 @@ stdin, never on its command line.
 | `retry-engine-failures` | run | `'false'` | `true` runs the tests of a suite that failed on engine errors alone once more. |
 | `session` | run | `''` | agent-device session name (`E2E_SESSION`). |
 | `tolerated` | run | `'false'` | `true` when the target tolerates test failures. |
-| `simlock-url` | all | `''` | The simlock gateway or worker. |
+| `simlock-url` | all | `''` | The simlock gateway or worker. Empty in a run whose suite drives a simulator of the runner itself (`E2E_DEVICE`): it then starts at once with `workers`. |
 | `simlock-token` | all | `''` | The simlock agent token. |
 
 ## Example

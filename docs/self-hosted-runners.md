@@ -8,6 +8,9 @@ with several versions of but no `.xcconfig`-level pinning guarantee across
 runs). This doc covers provisioning both pool types plus the two variables
 this repo's own maintainer-only fleet self-test job reads.
 
+The exception is iOS e2e with one Mac: GitHub-hosted Linux and that Mac are
+enough, as [one-mac.md](one-mac.md) shows.
+
 ## Common to every macOS pool: `python3`
 
 macOS pools need `python3` on `PATH`, which the **Xcode Command Line Tools**
