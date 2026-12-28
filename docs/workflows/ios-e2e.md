@@ -57,7 +57,7 @@ needing one is reported as a failure too — a skipped build is not a build.
 | `affected` | no | `''` | The caller's own verdict, `'true'` or `'false'`, for a caller that already knows whether the app is affected: `detect` then checks out nothing and runs no turbo (see [Supplying the verdict](#supplying-the-verdict)). `force-label` still forces a run. Any other value fails `detect`. Empty detects. |
 | `expo-fingerprint-version`    | no       | `0.20.6`                                   | Pinned `@expo/fingerprint` npm version. |
 | `e2e-dir`                       | **yes** | `''`                                      | Directory of the e2e project (its `package.json`, lockfile and e2e config), relative to the repository root. |
-| `e2e-runner-labels`             | no       | `''` (falls back to `repack-runner-labels`)        | JSON array of Linux runner labels for the e2e job. Any Linux runner with Node that reaches `simlock-url`; it hosts one test worker per leased device. |
+| `e2e-runner-labels`             | no       | `''` (falls back to `repack-runner-labels`)        | JSON array of Linux runner labels for the e2e job. Any Linux runner with Node that reaches `simlock-url`; it hosts one test worker per leased device. With `simulator-device`, the labels of a Mac. |
 | `e2e-node-version`              | no       | `^24.8.0`                                          | Node.js version the e2e job runs the e2e project with, independent of `node-version` (which builds the app). tester-army e2e needs 22.22.3+ on Node 22, or 24.8+. |
 | `e2e-install-command`           | no       | `npm ci --no-audit --no-fund`                      | Installs the e2e project's dependencies, in `e2e-dir`. |
 | `e2e-command`                   | no       | `npx e2e run --target ios`                         | Runs the suite, in `e2e-dir`. Gets the [environment contract](#e2e-suite-on-simlock); must write its report under `e2e-dir/.e2e`. |
@@ -69,7 +69,8 @@ needing one is reported as a failure too — a skipped build is not a build.
 | `e2e-full-capacity-wait-minutes` | no       | `5`                                                | How long the suite, with at least half its devices free, keeps waiting for all of them before it starts with fewer workers. The workers are fixed for the whole run, so one started short stays short; `0` starts at once. Both waits stop at the `e2e-timeout-minutes` deadline. |
 | `e2e-concurrency-group` | no | `''` | Concurrency group of the `E2E suite` job alone. Calls that share it take the farm one at a time, first in first out (`queue: max`), at full width, while their detect, plan, repack and build run beside each other. Put the group here, not on the calling job: a group there also holds the queue while the app is planned and repacked, and the farm idles, and GitHub cancels a call that sets the same group in both places as a deadlock. Several `targets` in one call queue behind each other too. Empty never queues. |
 | `e2e-in-plan-job` | no | `false` | Run the suite of a target with a published base in the job that repacks it, so a warm run waits for one runner less. That job runs on `repack-runner-labels` (`e2e-runner-labels` applies to the `E2E suite` job only) and may take `repack-timeout-minutes` plus `e2e-timeout-minutes`. A target with no base still builds natively and is tested by the `E2E suite` job. With several targets, the native builds of the others start only once every suite in a plan job has passed, and each suite plans its share of the farm for all targets of the call. The suite shares its job with the install and the repack, so it also sees `build-env` and `build-secrets-env`; `e2e-secrets-env` is exported only after the repack. Ignored when `e2e-concurrency-group` is set, because that queue belongs to the `E2E suite` job. |
-| `simlock-url`                   | **yes** | `''`                                      | Base URL of the simlock gateway or worker (`SIMLOCK_URL`), reachable from `e2e-runner-labels`. |
+| `simlock-url`                   | unless `simulator-device` | `''`                                      | Base URL of the simlock gateway or worker (`SIMLOCK_URL`), reachable from `e2e-runner-labels`. |
+| `simulator-device` | no | `''` | Runs the suite on a simulator of this device type, e.g. `iPhone 17 Pro`, inside the e2e job's own macOS runner instead of on a farm. Needs `e2e-runner-labels` that name that Mac; the suite gets the simulator's UDID as `E2E_DEVICE`, with the app installed. See [One Mac](../one-mac.md). |
 | `node-version`                | no       | `22.x`                                     | Node version for `actions/setup-node`. |
 | `install-command`             | no       | `yarn install --immutable`                 | JS dependency install command. |
 | `install-cache-paths` | no | `''` | Newline-separated paths or globs, relative to the repository root, that `install-command`'s dependency scripts download outside the package manager's store (e.g. a postinstall fetching native binaries into its own package directory). Restored before the install, saved after it off pull requests on a miss; a failed restore or save never fails the job. Empty turns it off. See [`install-cache`](../../actions/install-cache/README.md). |
@@ -131,7 +132,7 @@ always()` (or `!cancelled()`) to see a `failed` result:
 | Secret                | Required | Description |
 | --------------------- | -------- | ----------- |
 | `build-secrets-env`   | no       | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported after `build-env` in the `plan`/repack leg (install, `build-command`, fingerprint, re-bundle) and the native `build` job. For what a real build needs but a log must never show: a remote turbo cache token, a Maps API key compiled into the base. Parsed by [`apply-secret-env`](../../actions/apply-secret-env/README.md). Only a SHA-256 digest of the entries enters the native key, never a value — so rotating a secret moves the key, and the warm-up ([`seed-native-cache.yml`](seed-native-cache.md)) must be passed the same secret or the two never agree on a key and every pull request takes a native build. |
-| `simlock-token` | **yes** | simlock agent token (`SIMLOCK_TOKEN`) the e2e suite leases simulators with. Reaches only jobs that run a suite: the e2e job and, with `e2e-in-plan-job`, the plan job. Give each consuming repository its own token. A run that needs it and lacks it fails in `detect`, before anything builds. |
+| `simlock-token` | unless `simulator-device` | simlock agent token (`SIMLOCK_TOKEN`) the e2e suite leases simulators with. Reaches only jobs that run a suite: the e2e job and, with `e2e-in-plan-job`, the plan job. Give each consuming repository its own token. A run that needs it and lacks it fails in `detect`, before anything builds. |
 | `e2e-secrets-env` | no | Masked `KEY=VALUE` entries (`KEY<<DELIMITER` for a multi-line value) exported to the environment of the jobs that run a suite: the e2e job and, with `e2e-in-plan-job`, the plan job after the repack. For test-user passwords and the credentials a suite uses to prepare the backend under test. |
 
 Pass them explicitly — `secrets: inherit` would
@@ -140,7 +141,7 @@ hand every repository secret to a third-party workflow.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: ...
             e2e-dir: e2e
@@ -159,6 +160,9 @@ Expo/EAS token. It does need a **token permission** the caller grants; see
 [Permissions](#permissions).
 
 ## E2E suite on simlock
+
+With a single Mac and no farm, set `simulator-device` and follow
+[One Mac](../one-mac.md) instead of this section.
 
 One Linux job per target runs your
 [tester-army e2e](https://github.com/tester-army/e2e) suite against simulators
@@ -253,7 +257,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app", "workspace":"MyApp.xcworkspace","scheme":"MyApp","prebuildCommand":"npx expo prebuild -p ios"}]
@@ -290,7 +294,7 @@ A repository that copied a simlock provider into its e2e project (budgie's
    workflow installs the package from that tag.
 4. A job of your own that typechecks or runs the e2e project outside these
    workflows (a `tsc` check on pull requests) installs the package first, after
-   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.2.0/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.2.0 e2e`, or the
+   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.3.0/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.3.0 e2e`, or the
    [`e2e-simlock-install`](../../actions/e2e-simlock-install/README.md) action.
 
 ## Build strategy
@@ -442,7 +446,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
 ```
 
 - `contents: read` — checkout.
@@ -476,7 +480,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]
@@ -508,7 +512,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -556,7 +560,7 @@ on:
 jobs:
     e2e:
         if: github.event.action != 'labeled' || github.event.label.name == 'e2e:force'
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             e2e-dir: e2e
             simlock-url: https://simlock.example.com
@@ -589,7 +593,7 @@ jobs:
         outputs:
             affected: ${{ steps.affected.outputs.affected }}
         steps:
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.2.0 # v5.2.0
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.3.0 # v5.3.0
               id: affected
               with:
                   checkout: true
@@ -598,7 +602,7 @@ jobs:
                   always-affected: ${{ github.event_name != 'pull_request' }}
     e2e:
         needs: affected
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             affected: ${{ needs.affected.outputs.affected }}
 ```

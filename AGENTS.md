@@ -22,7 +22,7 @@ the section that matches your task; skip the other.
 - `docs/workflows/<name>.md` — full input/secret/permission reference per
   reusable workflow, one file per workflow in `.github/workflows/`, each with a
   `### Minimal` and a `### Full` example.
-- `docs/examples/` — complete caller workflows for four app shapes (public
+- `docs/examples/` — complete caller workflows for five app shapes (one Mac, public
   Expo, private multi-brand Expo, pure Swift/Xcode, RN packages monorepo).
 - `docs/self-hosted-runners.md` — self-hosted host provisioning guide (macOS
   Xcode pools, x86_64 Linux KVM hosts, `linux-aarch64` Redroid hosts, prewarm
@@ -333,7 +333,7 @@ moving with the latest release of that major; `@main` can change without a
 deprecation window.
 
 ```yaml
-uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
 ```
 
 ### Self-hosted runner prerequisites
@@ -344,7 +344,8 @@ simlock farm for devices. An Android store capture adds x86_64 Linux with
 `/dev/kvm` or `linux-aarch64` with Docker, `binder_linux` and privileged
 containers. Read [docs/self-hosted-runners.md](docs/self-hosted-runners.md)
 before wiring a pipeline: it covers the Xcode install layout, which pool a job
-belongs on, and the Android capture hosts.
+belongs on, and the Android capture hosts. With a single Mac, `ios-e2e.yml` takes
+`simulator-device` instead of a farm: [docs/one-mac.md](docs/one-mac.md).
 
 ### Minimal consumer snippet
 
@@ -362,7 +363,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]
@@ -375,7 +376,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]

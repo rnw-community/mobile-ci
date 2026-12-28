@@ -19,7 +19,7 @@ on the farm require `simlock-token` to lease devices. The warm-up in
 `EXPO_TOKEN` or store signing credentials.
 
 **Released.** Exact `vX.Y.Z` tags are published, plus a floating major tag
-per major (`v5` is current, at `v5.2.0`; `v4` stays frozen at `v4.20.1`, `v3` at `v3.3.2`,
+per major (`v5` is current, at `v5.3.0`; `v4` stays frozen at `v4.20.1`, `v3` at `v3.3.2`,
 `v2` at `v2.3.0` and `v1` at `v1.23.1`) that
 moves with the latest release of that major — pin to an exact tag or a full
 commit SHA for reproducibility, or `@v5` to float. See
@@ -68,7 +68,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
 ```
 
 A read-only token does **not** mean nothing works. A base that is already
@@ -104,7 +104,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -118,7 +118,7 @@ See [docs/workflows/ios-e2e.md](docs/workflows/ios-e2e.md) for the
 full input reference, and the same doc's siblings under
 [docs/workflows/](docs/workflows/) for `android-e2e.yml` and the rest —
 each has a **Minimal** and a **Full** example. Complete caller workflows for
-four app shapes are in [docs/examples/](docs/examples/README.md); CI lints them
+five app shapes are in [docs/examples/](docs/examples/README.md); CI lints them
 and checks every input, secret and permission against this commit.
 
 ## Which workflow do I need?
@@ -157,7 +157,7 @@ called workflow's jobs request — see the table in
 suite from Linux against devices leased from a simlock farm. `v4` stays frozen at
 `v4.20.1`, so a caller on it keeps working until it moves.
 
-To move a caller to `@v5.2.0`:
+To move a caller to `@v5.3.0`:
 
 1. Rename the calls: `ios-maestro.yml` is `ios-e2e.yml`, `android-maestro.yml` is
    `android-e2e.yml`. Their result jobs are now `iOS E2E result` and `Android E2E
@@ -198,6 +198,12 @@ Removed actions: `run-maestro-ios`, `run-maestro-android`, `run-maestro-android-
 Removed from actions that stay: `allow-multiline`, `append-to` and the `lines` output of
 `apply-secret-env`; `screenshots-dir`, `locale-env` and `maestro-*` of
 `capture-screenshots-android`; `test-framework`, `driver` and `shadow` of `e2e-suite`.
+
+## What changed in v5.3.x
+
+- **v5.3.0** — `simulator-device` on `ios-e2e.yml` runs the suite on a simulator inside the e2e
+  job's own Mac runner, so one Mac and GitHub-hosted Linux are enough. `simlock-url` and
+  `simlock-token` are required only without it. Set up in [docs/one-mac.md](docs/one-mac.md).
 
 ## What changed in v5.2.x
 
@@ -681,7 +687,7 @@ hardcoded before.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.3.0 # v5.3.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -735,7 +741,7 @@ jobs:
     cleanup:
         permissions:
             actions: write
-        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.3.0 # v5.3.0
 ```
 
 ## Scope
@@ -768,6 +774,9 @@ pools, Linux `linux-aarch64` Redroid hosts, the Redroid prewarm manifest
 format, and the repo variables this repo's own maintainer-only fleet self-test
 job reads.
 
+With a single Mac, `ios-e2e.yml` needs neither the Linux pool nor the farm: see
+[docs/one-mac.md](docs/one-mac.md).
+
 ## Repo practices
 
 - Semver + a sliding major tag per major (see [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -781,7 +790,7 @@ job reads.
 
 **Versioning note:** examples in this README, the per-action/per-workflow docs
 and [docs/examples/](docs/examples/README.md) pin the exact release they were
-checked against (`@v5.2.0 # v5.2.0`). A major tag such as `@v5` floats to the
+checked against (`@v5.3.0 # v5.3.0`). A major tag such as `@v5` floats to the
 latest release of that major and `@main` can change without a deprecation
 window — pin to an exact `vX.Y.Z` tag or a full commit SHA when you need
 reproducibility.

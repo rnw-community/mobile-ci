@@ -101,7 +101,7 @@ stdin, never on its command line.
 | `retry-engine-failures` | run | `'false'` | `true` runs the tests of a suite that failed on engine errors alone once more. |
 | `session` | run | `''` | agent-device session name (`E2E_SESSION`). |
 | `tolerated` | run | `'false'` | `true` when the target tolerates test failures. |
-| `simlock-url` | all | `''` | The simlock gateway or worker. |
+| `simlock-url` | all | `''` | The simlock gateway or worker. Empty in a run whose suite drives a simulator of the runner itself (`E2E_DEVICE`): it then starts at once with `workers`. |
 | `simlock-token` | all | `''` | The simlock agent token. |
 
 ## Example
@@ -109,7 +109,7 @@ stdin, never on its command line.
 ```yaml
 - name: Run the e2e suite
   id: run
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
   with:
       mode: run
       platform: android
@@ -123,7 +123,7 @@ stdin, never on its command line.
       simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
 - name: Release the devices the suite left leased
   if: ${{ always() && steps.run.outcome != 'skipped' }}
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
   with:
       mode: release
       platform: android

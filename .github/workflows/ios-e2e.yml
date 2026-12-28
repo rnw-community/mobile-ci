@@ -239,8 +239,18 @@ on:
                 description: >-
                     Base URL of the simlock gateway or worker the e2e suite leases
                     simulators from (SIMLOCK_URL), e.g. https://simlock.vitaliiyehorov.dev.
+                    Required unless simulator-device is set.
+                required: false
                 type: string
-                required: true
+            simulator-device:
+                description: >-
+                    Runs the suite on a simulator of this device type, e.g. iPhone 17 Pro,
+                    inside the e2e job's own macOS runner instead of on a simlock farm, so
+                    one Mac is enough. Needs e2e-runner-labels that name that Mac. Empty
+                    (default) leases from simlock-url. See docs/one-mac.md.
+                required: false
+                type: string
+                default: ''
             node-version:
                 type: string
                 required: false
@@ -458,8 +468,9 @@ on:
                 description: >-
                     simlock agent token the e2e suite leases simulators with
                     (SIMLOCK_TOKEN). Give
-                    each consuming repository its own token.
-                required: true
+                    each consuming repository its own token. Required unless
+                    simulator-device is set.
+                required: false
         outputs:
             result:
                 description: >-
@@ -494,11 +505,58 @@ jobs:
             plan-timeout-minutes: ${{ steps.plan-suite.outputs.minutes }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
+            - name: Validate a call without a simlock farm
+              if: inputs.simulator-device != ''
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  E2E_DIR: ${{ inputs.e2e-dir }}
+                  E2E_WORKERS: ${{ inputs.e2e-workers }}
+                  E2E_RETRIES: ${{ inputs.e2e-retries }}
+                  E2E_IN_PLAN_JOB: ${{ inputs.e2e-in-plan-job }}
+                  SIMLOCK_URL: ${{ inputs.simlock-url }}
+                  HAS_SIMLOCK_TOKEN: ${{ secrets.simlock-token != '' }}
+                  E2E_LABELS: ${{ inputs.e2e-runner-labels }}
+                  BUILD_LABELS: ${{ inputs.build-runner-labels }}
+                  REPACK_LABELS: ${{ inputs.repack-runner-labels }}
+              run: |
+                  set -euo pipefail
+                  fail=0
+                  missing() {
+                    echo "::error::simulator-device runs the suite on your own Mac, but $1"
+                    fail=1
+                  }
+                  # Labels as GitHub compares them, in any order and case: ",b,macos," for ["macOS", "B"].
+                  labels() { jq -rs 'if length == 1 then .[0] else error end | if type == "string" then [.] else . end | if type == "array" and all(.[]; type == "string" and test("\\S")) then map(ascii_downcase) | unique | "," + join(",") + "," else error end' <<< "${1:-[]}" 2>/dev/null || echo invalid; }
+                  if [ -n "$SIMLOCK_URL" ] || [ "$HAS_SIMLOCK_TOKEN" = true ]; then missing "simlock-url or simlock-token names a farm too. Pass neither of them."; fi
+                  if [ "$E2E_WORKERS" != 1 ]; then missing "e2e-workers is '$E2E_WORKERS'. One simulator runs one worker; leave it at 1."; fi
+                  case "$E2E_RETRIES" in '' | *[!0-9]*) missing "e2e-retries is '$E2E_RETRIES'. It must be a whole number." ;; esac
+                  if [ "$E2E_IN_PLAN_JOB" = true ]; then missing "e2e-in-plan-job runs it in the plan job, which has no simulator. Remove it."; fi
+                  for pair in "e2e-runner-labels=$E2E_LABELS" "build-runner-labels=$BUILD_LABELS" "repack-runner-labels=$REPACK_LABELS"; do
+                    case "${pair%%=*}:$(labels "${pair#*=}")" in
+                      *:invalid) missing "${pair%%=*} is not a JSON array of labels: ${pair#*=}" ;;
+                      *:,,) missing "${pair%%=*} is empty. Set it to the labels of its runner." ;;
+                      repack-runner-labels:,self-hosted,trf-linux-amd64-2x4,) missing "repack-runner-labels is still the default $REPACK_LABELS, a self-hosted Linux pool. Set it to [\"ubuntu-latest\"], or to [\"trf-linux-amd64-2x4\"] if you run that pool." ;;
+                      repack-runner-labels:* | *,macos,*) ;;
+                      *,linux,* | *,trf-linux-* | *,ubuntu-* | *,windows,* | *,windows-*) missing "${pair%%=*} is ${pair#*=}, which is not a Mac." ;;
+                    esac
+                  done
+                  # A Mac registered by hand carries GitHub's default labels. A runner of `fleet setup` has only its own.
+                  case "$(labels "$BUILD_LABELS"):$(labels "$E2E_LABELS")" in
+                    ,arm64,macos,self-hosted,:,macos-maestro,*) missing "build-runner-labels is still the default $BUILD_LABELS, which no runner of tart-runner-fleet carries. Set it to [\"self-hosted\",\"macos-builder\"]." ;;
+                  esac
+                  E2E_DIR="${E2E_DIR#./}"
+                  E2E_DIR="${E2E_DIR%/}"
+                  if [ -z "$E2E_DIR" ] || ! gh api "repos/$GITHUB_REPOSITORY/contents/$E2E_DIR/package.json?ref=$GITHUB_SHA" --silent; then
+                    missing "'$E2E_DIR/package.json' could not be read at this commit. e2e-dir must be the committed directory of the e2e project."
+                  fi
+                  exit "$fail"
             - name: Validate the e2e call
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
+              if: inputs.simulator-device == ''
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
               with:
                   mode: validate
                   platform: ios
@@ -510,7 +568,7 @@ jobs:
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.2.0 # v5.2.0
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.3.0 # v5.3.0
               id: affected
               with:
                   turbo-version: ${{ inputs.turbo-version }}
@@ -631,7 +689,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.2.0 # v5.2.0
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.3.0 # v5.3.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -696,7 +754,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -737,7 +795,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.3.0 # v5.3.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -867,13 +925,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.3.0 # v5.3.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.3.0 # v5.3.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -904,7 +962,7 @@ jobs:
 
             - name: setup-xcode-pinned
               id: xcode
-              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.3.0 # v5.3.0
               with:
                   version: ${{ inputs.xcode-version }}
                   build: ${{ inputs.xcode-build }}
@@ -918,7 +976,7 @@ jobs:
 
             - name: Restore the React Native prebuilt cache
               id: rn-prebuilts
-              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v5.3.0 # v5.3.0
               with:
                   app-dir: ${{ matrix.appDir }}
 
@@ -944,7 +1002,7 @@ jobs:
                   eval "$PREBUILD_COMMAND"
 
             - name: setup-ccache-ios (restore)
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.3.0 # v5.3.0
               with:
                   mode: restore
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -957,7 +1015,7 @@ jobs:
 
             - name: build-ios-app
               id: build
-              uses: rnw-community/mobile-ci/actions/build-ios-app@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/build-ios-app@v5.3.0 # v5.3.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   workspace: ${{ matrix.workspace }}
@@ -982,7 +1040,7 @@ jobs:
                   key: ${{ steps.rn-prebuilts.outputs.cache-key }}
 
             - name: setup-ccache-ios (save)
-              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/setup-ccache-ios@v5.3.0 # v5.3.0
               with:
                   mode: save
                   ccache-dir: ${{ env.CCACHE_DIR }}
@@ -1007,7 +1065,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native'
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.3.0 # v5.3.0
               with:
                   mode: publish
                   platform: ios
@@ -1091,7 +1149,7 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.test-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Record when the job started
@@ -1124,14 +1182,37 @@ jobs:
               env:
                   APP_ARTIFACT: ios-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
               run: tar -xzf ".ci-artifacts/${APP_ARTIFACT}/${APP_ARTIFACT}.tar.gz" -C ".ci-artifacts/${APP_ARTIFACT}"
+            - name: Select the Xcode the app was built with
+              if: inputs.simulator-device != ''
+              uses: rnw-community/mobile-ci/actions/setup-xcode-pinned@v5.3.0 # v5.3.0
+              with:
+                  version: ${{ inputs.xcode-version }}
+                  build: ${{ inputs.xcode-build }}
+            - name: Start a simulator on this Mac
+              id: simulator
+              if: inputs.simulator-device != ''
+              uses: rnw-community/mobile-ci/actions/simulator-lease@v5.3.0 # v5.3.0
+              with:
+                  device-type: ${{ inputs.simulator-device }}
             - name: Apply e2e-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.3.0 # v5.3.0
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
+            # After the secrets, so that no entry of theirs can replace E2E_DEVICE.
+            - name: Install the app on the simulator
+              if: inputs.simulator-device != ''
+              shell: bash
+              env:
+                  UDID: ${{ steps.simulator.outputs.udid }}
+                  APP_PATH: ${{ github.workspace }}/.ci-artifacts/ios-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}/Base.app
+              run: |
+                  set -euo pipefail
+                  xcrun simctl install "$UDID" "$APP_PATH"
+                  echo "E2E_DEVICE=$UDID" >> "$GITHUB_ENV"
             - name: Run the e2e suite
               id: run
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
               with:
                   mode: run
                   platform: ios
@@ -1155,13 +1236,18 @@ jobs:
                   simlock-token: ${{ secrets.simlock-token }}
             - name: Release the devices the suite left leased
               if: ${{ always() && steps.run.outcome != 'skipped' }}
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
               with:
                   mode: release
                   platform: ios
                   e2e-dir: ${{ inputs.e2e-dir }}
                   simlock-url: ${{ inputs.simlock-url }}
                   simlock-token: ${{ secrets.simlock-token }}
+            - name: Delete the simulator
+              if: ${{ always() && inputs.simulator-device != '' && steps.simulator.outcome != 'skipped' }}
+              uses: rnw-community/mobile-ci/actions/simulator-lease@v5.3.0 # v5.3.0
+              with:
+                  mode: release
             - name: Upload the e2e report
               if: ${{ always() && steps.run.outcome != 'skipped' }}
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -1185,12 +1271,12 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.cache-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Save the successful test contract
               continue-on-error: true
-              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.2.0 # v5.2.0
+              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.3.0 # v5.3.0
               with:
                   mode: publish
                   platform: ios
