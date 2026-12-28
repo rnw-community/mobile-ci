@@ -17,7 +17,8 @@ Linux does everything else. You need no second machine and no
 a runner: every job gets a fresh macOS VM with the tools below, and its runners
 carry the labels in the example. With any other self-hosted runner:
 
-- install Xcode, an iOS 18.5+ simulator runtime, CocoaPods, Homebrew, `ccache` and `jq`;
+- install Xcode, an iOS 18.5+ simulator runtime, Homebrew, and with it `cocoapods`,
+  `ccache`, `coreutils` and `jq`;
 - pass its Xcode as `xcode-version` and `xcode-build`;
 - pass its labels as both `build-runner-labels` and `e2e-runner-labels`.
 
@@ -66,6 +67,7 @@ import { expect, test } from 'e2e';
 
 test('the app starts', async ({ app, screen }) => {
     await app.open();
+    // Use a text of your app's first screen. This one is from Expo's blank template.
     await expect(screen.getByText('Open up App.tsx to start working on your app!')).toBeVisible();
 });
 ```
@@ -76,7 +78,8 @@ and `e2e/.e2e`.
 **4. The workflow.** Copy
 [`docs/examples/one-mac-expo-app/e2e.yml`](examples/one-mac-expo-app/e2e.yml) to
 `.github/workflows/e2e.yml`. Change the app id, and the workspace and scheme:
-`expo prebuild` names both after `name` in `app.json`.
+`expo prebuild` names both after `name` in `app.json`, letters and digits only,
+so `my-app` gives `myapp.xcworkspace` and `myapp`.
 
 **5. Pull requests from strangers.** The example skips pull requests from
 forks, but a fork can change the workflow file in its own pull request. If the

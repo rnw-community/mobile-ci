@@ -550,8 +550,8 @@ jobs:
                     esac
                   fi
                   E2E_DIR="${E2E_DIR#./}"
-                  if ! gh api "repos/$GITHUB_REPOSITORY/contents/${E2E_DIR%/}/package.json?ref=$GITHUB_SHA" --silent; then
-                    missing "$E2E_DIR/package.json could not be read at this commit. e2e-dir must be the committed directory of the e2e project."
+                  if [ -z "$E2E_DIR" ] || ! gh api "repos/$GITHUB_REPOSITORY/contents/${E2E_DIR%/}/package.json?ref=$GITHUB_SHA" --silent; then
+                    missing "'$E2E_DIR/package.json' could not be read at this commit. e2e-dir must be the committed directory of the e2e project."
                   fi
                   exit "$fail"
             - name: Validate the e2e call

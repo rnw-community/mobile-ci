@@ -14,7 +14,7 @@ WORKFLOW="$REPO_ROOT/.github/workflows/ios-e2e.yml"
 validate() {
     dir="$(new_workflow_workspace "$WORKFLOW" detect 'Validate a call without a simlock farm')"
     # shellcheck disable=SC2016 # expanded when the stub runs.
-    stub "$dir" gh 'case "$2" in "repos/o/app/contents/e2e/package.json?ref=abc") ;; *) echo "HTTP 404" >&2; exit 1 ;; esac'
+    stub "$dir" gh 'case "$2" in "repos/o/app/contents/e2e/package.json?ref=abc" | "repos/o/app/contents//package.json?ref=abc") ;; *) echo "HTTP 404" >&2; exit 1 ;; esac'
     run_step "$dir" GH_TOKEN=t GITHUB_REPOSITORY=o/app GITHUB_SHA=abc E2E_DIR=e2e E2E_WORKERS=1 E2E_RETRIES=1 E2E_IN_PLAN_JOB=false SIMLOCK_URL= \
         E2E_LABELS='["self-hosted","macos-maestro"]' BUILD_LABELS='["self-hosted","macos-builder"]' REPACK_LABELS='["ubuntu-latest"]' "$@"
 }
@@ -52,7 +52,8 @@ SIMLOCK_URL=https://farm.invalid|simlock-url names a farm too
 E2E_WORKERS=2|e2e-workers is '2'
 E2E_RETRIES=oops|e2e-retries is 'oops'
 E2E_IN_PLAN_JOB=true|e2e-in-plan-job runs it in the plan job
-E2E_DIR=tests/e2e|tests/e2e/package.json could not be read
+E2E_DIR=tests/e2e|'tests/e2e/package.json' could not be read
+E2E_DIR=|'/package.json' could not be read
 CASES
 
 case_start 'every problem is named at once'
