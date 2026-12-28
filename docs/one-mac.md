@@ -123,5 +123,7 @@ runner that runs the job:
 | Speed | one simulator, started in every job | several warm simulators at once |
 
 A farm pays off once one simulator is too slow. The change is small then: set
-`simlock-url` and the `simlock-token` secret instead of `simulator-device`, and
-lease the device in the e2e config with [`simlockDevices`](../packages/e2e-simlock/README.md).
+`simlock-url` and the `simlock-token` secret instead of `simulator-device`. In
+the e2e config, lease the device with
+[`simlockDevices`](../packages/e2e-simlock/README.md) and add
+`appPath: process.env.E2E_APP_PATH` to `app`, so that the app is installed on it.

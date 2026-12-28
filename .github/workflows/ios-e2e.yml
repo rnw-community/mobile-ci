@@ -539,16 +539,15 @@ jobs:
                     case "${pair%%=*}:$(labels "${pair#*=}")" in
                       *:invalid) missing "${pair%%=*} is not a JSON array of labels: ${pair#*=}" ;;
                       *:,,) missing "${pair%%=*} is empty. Set it to the labels of its runner." ;;
-                      repack-runner-labels:,self-hosted,trf-linux-amd64-2x4,) missing "repack-runner-labels is still the default $REPACK_LABELS, a Linux pool of your own. Without one, set it to [\"ubuntu-latest\"]." ;;
+                      repack-runner-labels:,self-hosted,trf-linux-amd64-2x4,) missing "repack-runner-labels is still the default $REPACK_LABELS, a self-hosted Linux pool. Set it to [\"ubuntu-latest\"], or to [\"trf-linux-amd64-2x4\"] if you run that pool." ;;
                       repack-runner-labels:* | *,macos,*) ;;
                       *ubuntu* | *linux* | *windows*) missing "${pair%%=*} is ${pair#*=}, which is not a Mac." ;;
                     esac
                   done
                   # A Mac registered by hand carries GitHub's default labels. A runner of `fleet setup` has only its own.
-                  case "$(labels "$BUILD_LABELS"):$(labels "$E2E_LABELS")" in
-                    ,arm64,macos,self-hosted,:*,macos,*) ;;
-                    ,arm64,macos,self-hosted,:*,macos-maestro,*) missing "build-runner-labels is still the default $BUILD_LABELS, which it does not carry. Set it to [\"self-hosted\",\"macos-builder\"]." ;;
-                  esac
+                  if [ "$(labels "$BUILD_LABELS"):$(labels "$E2E_LABELS")" = ,arm64,macos,self-hosted,:,macos-maestro,self-hosted, ]; then
+                    missing "build-runner-labels is still the default $BUILD_LABELS, which no runner of tart-runner-fleet carries. Set it to [\"self-hosted\",\"macos-builder\"]."
+                  fi
                   E2E_DIR="${E2E_DIR#./}"
                   E2E_DIR="${E2E_DIR%/}"
                   if [ -z "$E2E_DIR" ] || ! gh api "repos/$GITHUB_REPOSITORY/contents/$E2E_DIR/package.json?ref=$GITHUB_SHA" --silent; then
