@@ -12,12 +12,14 @@ Linux does everything else. You need no second machine and no
 
 ## Set it up
 
-**1. The Mac.** Register it as a self-hosted runner with Xcode, an iOS
-simulator runtime, Node's prerequisites and `jq`. The installer of
-[tart-runner-fleet](https://github.com/vitalyiegorov/tart-runner-fleet) does
-this: every job gets a fresh macOS VM, and its runners carry the labels in the
-example. With any other runner, use its own labels and Xcode version
-(`xcode-version`, `xcode-build`).
+**1. The Mac.** The installer of
+[tart-runner-fleet](https://github.com/vitalyiegorov/tart-runner-fleet) makes it
+a runner: every job gets a fresh macOS VM with the tools below, and its runners
+carry the labels in the example. With any other self-hosted runner:
+
+- install Xcode, an iOS simulator runtime, CocoaPods, Homebrew, `ccache` and `jq`;
+- pass its Xcode as `xcode-version` and `xcode-build`;
+- pass its labels as both `build-runner-labels` and `e2e-runner-labels`.
 
 **2. The app.** Set `ios.bundleIdentifier` in `app.json`, and add a
 [`fingerprint.config.js`](repack.md#the-fingerprintconfigjs-contract). Commit the lockfile.
@@ -76,6 +78,12 @@ and `e2e/.e2e`.
 `.github/workflows/e2e.yml`. Change the app id, and the workspace and scheme:
 `expo prebuild` names both after `name` in `app.json`.
 
+**5. Pull requests from strangers.** The example skips pull requests from
+forks, but a fork can change the workflow file in its own pull request. If the
+repository is public, set Settings > Actions > General > Approval for running
+fork pull request workflows to all external contributors, and read the workflow
+changes before you approve a run.
+
 The first run compiles the app on the Mac. The run on `main` also publishes it,
 so later pull requests only replace its JavaScript, on Linux. When there is no
 published app for a commit's native code, the plan job says so and the Mac
@@ -85,8 +93,8 @@ compiles it.
 
 The detect job, which runs on GitHub, checks the call before anything waits for your Mac. It
 names each input to change: runner labels that still belong to another fleet
-or are not a Mac, an `e2e-dir` without a `package.json`, and options that need a
-farm.
+or are not a Mac, an `e2e-dir` without a committed `package.json`, and options
+that need a farm.
 
 It cannot see which runners are registered, because GitHub does not let a
 workflow token read them. If a Mac job stays queued, compare its labels with the
@@ -106,10 +114,10 @@ runner that runs the job:
 | | Simulator in the runner | simlock on the Mac |
 | --- | --- | --- |
 | To install and update | nothing: the runner has Xcode | a server, its token, and simulators on the host |
-| Network | none: the tests and the simulator share a machine | a public HTTPS address, because GitHub's Linux runners must reach the Mac |
+| Network | none: the tests and the simulator share a machine | an address the tests can reach: a public one when they run on GitHub's Linux runners |
 | Isolation | with one VM per job, the simulator goes with the VM | simulators live on the host and are wiped after each run |
 | Speed | one simulator, started in every job | several warm simulators at once |
 
 A farm pays off once one simulator is too slow. The change is small then: set
-`simlock-url` instead of `simulator-device`, and lease the device in the e2e
-config with [`simlockDevices`](../packages/e2e-simlock/README.md).
+`simlock-url` and the `simlock-token` secret instead of `simulator-device`, and
+lease the device in the e2e config with [`simlockDevices`](../packages/e2e-simlock/README.md).

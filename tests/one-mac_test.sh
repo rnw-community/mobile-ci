@@ -15,7 +15,7 @@ validate() {
     dir="$(new_workflow_workspace "$WORKFLOW" detect 'Validate a call without a simlock farm')"
     # shellcheck disable=SC2016 # expanded when the stub runs.
     stub "$dir" gh 'case "$2" in "repos/o/app/contents/e2e/package.json?ref=abc") ;; *) echo "HTTP 404" >&2; exit 1 ;; esac'
-    run_step "$dir" GH_TOKEN=t GITHUB_REPOSITORY=o/app GITHUB_SHA=abc E2E_DIR=e2e E2E_WORKERS=1 E2E_IN_PLAN_JOB=false SIMLOCK_URL= \
+    run_step "$dir" GH_TOKEN=t GITHUB_REPOSITORY=o/app GITHUB_SHA=abc E2E_DIR=e2e E2E_WORKERS=1 E2E_RETRIES=1 E2E_IN_PLAN_JOB=false SIMLOCK_URL= \
         E2E_LABELS='["self-hosted","macos-maestro"]' BUILD_LABELS='["self-hosted","macos-builder"]' REPACK_LABELS='["ubuntu-latest"]' "$@"
 }
 
@@ -25,6 +25,10 @@ if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then pass_case; 
 
 case_start 'a Mac that carries the default macOS labels passes with the default build labels'
 validate E2E_LABELS='["self-hosted","macOS","ARM64"]' BUILD_LABELS='["self-hosted","macOS","ARM64"]'
+if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then pass_case; fi
+
+case_start 'labels are compared as GitHub does, and a trailing slash in e2e-dir is fine'
+validate E2E_LABELS='["ARM64", "macos"]' BUILD_LABELS='["self-hosted","macOS","ARM64"]' E2E_DIR=e2e/
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then pass_case; fi
 
 while IFS='|' read -r change needle; do
@@ -39,12 +43,15 @@ done <<'CASES'
 E2E_LABELS=|e2e-runner-labels is empty
 E2E_LABELS=["ubuntu-latest"]|which is not a Mac
 E2E_LABELS=["self-hosted","trf-linux-amd64-2x4"]|which is not a Mac
+E2E_LABELS=my-mac|e2e-runner-labels is not a JSON array
+BUILD_LABELS=["ubuntu-latest"]|build-runner-labels is ["ubuntu-latest"], which is not a Mac
 BUILD_LABELS=["self-hosted","macOS","ARM64"]|build-runner-labels is still the default
-REPACK_LABELS=["self-hosted","trf-linux-amd64-2x4"]|repack-runner-labels is still the default
+REPACK_LABELS=["self-hosted", "trf-linux-amd64-2x4"]|repack-runner-labels is still the default
 SIMLOCK_URL=https://farm.invalid|simlock-url names a farm too
 E2E_WORKERS=2|e2e-workers is '2'
+E2E_RETRIES=oops|e2e-retries is 'oops'
 E2E_IN_PLAN_JOB=true|e2e-in-plan-job runs it in the plan job
-E2E_DIR=tests/e2e|has no tests/e2e/package.json
+E2E_DIR=tests/e2e|tests/e2e/package.json could not be read
 CASES
 
 case_start 'every problem is named at once'

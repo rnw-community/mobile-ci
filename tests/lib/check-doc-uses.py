@@ -95,6 +95,8 @@ def check_call(where, node, strict):
     if strict:
         for key in sorted(spec['required'] - set(given)):
             problems.append(f"{where}: {path} requires input '{key}'")
+        if 'affected' in spec['inputs'] and re.search(r'"appDir":\s*"\./?"', str(given.get('targets'))) and not {'affected', 'target-packages'} & set(given):
+            problems.append(f"{where}: {path} fails on every pull request: turbo never reports an appDir at the repository root as affected, so pass 'affected' or 'target-packages'")
     if spec['kind'] == 'workflow':
         secrets = node.get('secrets')
         if isinstance(secrets, dict):

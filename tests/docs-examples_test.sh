@@ -47,6 +47,10 @@ sed 's/^            e2e-dir: e2e$/&\n            e2e-directory: e2e/' "$EXAMPLE"
 expect_rejected 'an example passing an input the workflow does not declare is rejected' \
     "$scratch/unknown-input.yml" "has no input 'e2e-directory'"
 
+sed "/^            affected: 'true'$/d" "$REPO_ROOT/docs/examples/one-mac-expo-app/e2e.yml" > "$scratch/root-app.yml"
+expect_rejected 'an example app at the repository root that leaves detection to turbo is rejected' \
+    "$scratch/root-app.yml" "pass 'affected' or 'target-packages'"
+
 sed '/^            targets: >-$/,+1d' "$EXAMPLE" > "$scratch/missing-required.yml"
 expect_rejected 'an example omitting a required input is rejected' \
     "$scratch/missing-required.yml" "requires input 'targets'"

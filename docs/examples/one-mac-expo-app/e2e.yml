@@ -17,7 +17,8 @@ permissions: {}
 
 jobs:
     ios:
-        # Code from a fork never runs on your Mac.
+        # Skips pull requests from forks. A fork can edit this file, so a public
+        # repository must also require approval; see docs/one-mac.md.
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         permissions:
             contents: read
@@ -27,6 +28,8 @@ jobs:
         with:
             targets: >-
                 [{"name":"app","appDir":".","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.myapp","prebuildCommand":"npx expo prebuild -p ios"}]
+            # One app at the repository root: every pull request can change it.
+            affected: 'true'
             e2e-dir: e2e
             install-command: npm ci
             # A simulator inside the Mac's runner, instead of simlock-url.
