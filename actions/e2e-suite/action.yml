@@ -180,7 +180,7 @@ runs:
           run: bash -c "$INSTALL_COMMAND"
 
         - name: Install @mobile-ci/e2e-simlock
-          if: inputs.mode == 'run' && inputs.simlock-url != ''
+          if: inputs.mode == 'run'
           uses: rnw-community/mobile-ci/actions/e2e-simlock-install@v5.3.0 # v5.3.0
           with:
               e2e-dir: ${{ inputs.e2e-dir }}

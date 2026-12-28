@@ -17,7 +17,7 @@ Linux does everything else. You need no second machine and no
 a runner: every job gets a fresh macOS VM with the tools below, and its runners
 carry the labels in the example. With any other self-hosted runner:
 
-- install Xcode, an iOS simulator runtime, CocoaPods, Homebrew, `ccache` and `jq`;
+- install Xcode, an iOS 18.5+ simulator runtime, CocoaPods, Homebrew, `ccache` and `jq`;
 - pass its Xcode as `xcode-version` and `xcode-build`;
 - pass its labels as both `build-runner-labels` and `e2e-runner-labels`.
 

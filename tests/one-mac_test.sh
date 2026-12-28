@@ -27,8 +27,8 @@ case_start 'a Mac that carries the default macOS labels passes with the default 
 validate E2E_LABELS='["self-hosted","macOS","ARM64"]' BUILD_LABELS='["self-hosted","macOS","ARM64"]'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then pass_case; fi
 
-case_start 'labels are compared as GitHub does, and a trailing slash in e2e-dir is fine'
-validate E2E_LABELS='["ARM64", "macos"]' BUILD_LABELS='["self-hosted","macOS","ARM64"]' E2E_DIR=e2e/
+case_start 'labels are compared as GitHub does, and ./e2e/ is e2e'
+validate E2E_LABELS='["ARM64", "macos"]' BUILD_LABELS='["self-hosted","macOS","ARM64"]' E2E_DIR=./e2e/
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))"; then pass_case; fi
 
 while IFS='|' read -r change needle; do
@@ -44,6 +44,7 @@ E2E_LABELS=|e2e-runner-labels is empty
 E2E_LABELS=["ubuntu-latest"]|which is not a Mac
 E2E_LABELS=["self-hosted","trf-linux-amd64-2x4"]|which is not a Mac
 E2E_LABELS=my-mac|e2e-runner-labels is not a JSON array
+REPACK_LABELS=ubuntu-latest|repack-runner-labels is not a JSON array
 BUILD_LABELS=["ubuntu-latest"]|build-runner-labels is ["ubuntu-latest"], which is not a Mac
 BUILD_LABELS=["self-hosted","macOS","ARM64"]|build-runner-labels is still the default
 REPACK_LABELS=["self-hosted", "trf-linux-amd64-2x4"]|repack-runner-labels is still the default
@@ -70,7 +71,7 @@ wanted = {
     'Select the Xcode the app was built with': "inputs.simulator-device != ''",
     'Start a simulator on this Mac': "inputs.simulator-device != ''",
     'Install the app on the simulator': "inputs.simulator-device != ''",
-    'Delete the simulator': "always() && steps.simulator.outputs.lease-file != ''",
+    'Delete the simulator': "${{ always() && inputs.simulator-device != '' && steps.simulator.outcome != 'skipped' }}",
 }
 problems = [f'{name}: {conditions.get(name)!r}' for name, condition in wanted.items() if conditions.get(name) != condition]
 if call['inputs']['simulator-device']['default'] != '':
