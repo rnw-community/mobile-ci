@@ -530,7 +530,7 @@ jobs:
                     fail=1
                   }
                   # Labels as GitHub compares them, in any order and case: ",b,macos," for ["macOS", "B"].
-                  labels() { jq -r 'if type == "string" then [.] else . end | if type == "array" and all(.[]; type == "string" and test("\\S")) then map(ascii_downcase) | unique | "," + join(",") + "," else error end' <<< "${1:-[]}" 2>/dev/null || echo invalid; }
+                  labels() { jq -rs 'if length == 1 then .[0] else error end | if type == "string" then [.] else . end | if type == "array" and all(.[]; type == "string" and test("\\S")) then map(ascii_downcase) | unique | "," + join(",") + "," else error end' <<< "${1:-[]}" 2>/dev/null || echo invalid; }
                   if [ -n "$SIMLOCK_URL" ] || [ "$HAS_SIMLOCK_TOKEN" = true ]; then missing "simlock-url or simlock-token names a farm too. Pass neither of them."; fi
                   if [ "$E2E_WORKERS" != 1 ]; then missing "e2e-workers is '$E2E_WORKERS'. One simulator runs one worker; leave it at 1."; fi
                   case "$E2E_RETRIES" in '' | *[!0-9]*) missing "e2e-retries is '$E2E_RETRIES'. It must be a whole number." ;; esac
@@ -545,9 +545,9 @@ jobs:
                     esac
                   done
                   # A Mac registered by hand carries GitHub's default labels. A runner of `fleet setup` has only its own.
-                  if [ "$(labels "$BUILD_LABELS"):$(labels "$E2E_LABELS")" = ,arm64,macos,self-hosted,:,macos-maestro,self-hosted, ]; then
-                    missing "build-runner-labels is still the default $BUILD_LABELS, which no runner of tart-runner-fleet carries. Set it to [\"self-hosted\",\"macos-builder\"]."
-                  fi
+                  case "$(labels "$BUILD_LABELS"):$(labels "$E2E_LABELS")" in
+                    ,arm64,macos,self-hosted,:,macos-maestro,*) missing "build-runner-labels is still the default $BUILD_LABELS, which no runner of tart-runner-fleet carries. Set it to [\"self-hosted\",\"macos-builder\"]." ;;
+                  esac
                   E2E_DIR="${E2E_DIR#./}"
                   E2E_DIR="${E2E_DIR%/}"
                   if [ -z "$E2E_DIR" ] || ! gh api "repos/$GITHUB_REPOSITORY/contents/$E2E_DIR/package.json?ref=$GITHUB_SHA" --silent; then

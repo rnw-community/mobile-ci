@@ -51,6 +51,8 @@ E2E_LABELS=|e2e-runner-labels is empty
 E2E_LABELS=["ubuntu-latest"]|which is not a Mac
 E2E_LABELS=["self-hosted","Linux"]|which is not a Mac
 E2E_LABELS=["self-hosted","trf-linux-amd64-2x4"]|which is not a Mac
+E2E_LABELS= |e2e-runner-labels is not a JSON array
+E2E_LABELS=["self-hosted"] ["macos-maestro"]|e2e-runner-labels is not a JSON array
 E2E_LABELS=my-mac|e2e-runner-labels is not a JSON array
 E2E_LABELS=[["self-hosted","macos-maestro"]]|e2e-runner-labels is not a JSON array
 E2E_LABELS={"runner":"macos-maestro"}|e2e-runner-labels is not a JSON array
@@ -69,6 +71,10 @@ E2E_DIR=tests/e2e|'tests/e2e/package.json' could not be read
 E2E_DIR=|'/package.json' could not be read
 E2E_DIR=./|'/package.json' could not be read
 CASES
+
+case_start 'the default build labels are refused beside macos-maestro alone'
+validate E2E_LABELS='["macos-maestro"]' BUILD_LABELS='["self-hosted","macOS","ARM64"]'
+if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" 'build-runner-labels is still the default' 'error'; then pass_case; fi
 
 case_start 'every problem is named at once'
 validate E2E_LABELS= REPACK_LABELS='["self-hosted","trf-linux-amd64-2x4"]' E2E_DIR=nope
@@ -90,8 +96,8 @@ wanted = {
 }
 names = [step.get('name') for step in workflow['jobs']['e2e']['steps']]
 problems = [f'{name}: {conditions.get(name)!r}' for name, condition in wanted.items() if conditions.get(name) != condition]
-if names.index('Apply e2e-secrets-env') > names.index('Install the app on the simulator'):
-    problems.append('a secret named E2E_DEVICE would replace the simulator')
+if not names.index('Start a simulator on this Mac') < names.index('Apply e2e-secrets-env') < names.index('Install the app on the simulator'):
+    problems.append('secrets come after the simulator setup, and before E2E_DEVICE, which they must not replace')
 if call['inputs']['simulator-device']['default'] != '':
     problems.append('simulator-device must default to the farm')
 print('\n'.join(problems))

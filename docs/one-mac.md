@@ -109,6 +109,8 @@ runners in the repository's Settings > Actions > Runners.
 
 - One simulator, so `e2e-workers` stays 1. Tests run one after another.
 - `e2e-in-plan-job` needs a farm, because the plan job runs on Linux.
+- The simulator runs without most background services. Tests of Apple Pay or
+  Wallet need a farm with `deviceMode: 'full'`.
 - iOS only.
 
 ## Why the simulator runs in the runner
@@ -123,9 +125,10 @@ runner that runs the job:
 | Isolation | with one VM per job, the simulator goes with the VM | simulators live on the host and are wiped after each run |
 | Speed | one simulator, started in every job | several warm simulators at once |
 
-A farm pays off once one simulator is too slow. The change is small then: set
-`simlock-url` and the `simlock-token` secret instead of `simulator-device` and
-`e2e-runner-labels`, so that the tests run on Linux. In the e2e config, lease
-the device with [`simlockDevices`](../packages/e2e-simlock/README.md) and add
-`appPath: process.env.E2E_APP_PATH` to `app`, so that the app is installed on
-it.
+A farm pays off once one simulator is too slow. The change is small then:
+
+- In the workflow, set `simlock-url`, the `simlock-token` secret and a higher
+  `e2e-workers`. Remove `simulator-device`, and `e2e-runner-labels` so that the
+  tests run on Linux.
+- In the e2e config, take the `engine`, `app` and `workers` lines from
+  [`simlockDevices`](../packages/e2e-simlock/README.md).
