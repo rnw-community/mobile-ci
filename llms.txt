@@ -7,7 +7,8 @@
 > (EAS-free GitHub Release previews or EAS Update).
 
 Pin `@v5.3.0 # v5.3.0` (or a full commit SHA); `v5` floats on the current
-major. The e2e workflows and farm captures need the `simlock-token` secret.
+major. The e2e workflows and farm captures need the `simlock-token` secret, unless `ios-e2e.yml` runs on one
+Mac with `simulator-device`.
 Every calling job needs a
 `permissions:` block granting what the called workflow's jobs request — see
 docs/examples/README.md. Start from the complete, CI-checked examples, then read
@@ -33,6 +34,7 @@ docs/examples/README.md. Start from the complete, CI-checked examples, then read
 - [docs/examples/swift-xcode-app/release.yml](https://github.com/rnw-community/mobile-ci/blob/main/docs/examples/swift-xcode-app/release.yml): Pure Swift/Xcode app: apple-signing + xcode-archive-upload in a gated release job.
 - [docs/examples/rn-packages-monorepo/e2e.yml](https://github.com/rnw-community/mobile-ci/blob/main/docs/examples/rn-packages-monorepo/e2e.yml): RN packages monorepo: one e2e call per platform for every package (per-target buildStrategy, tolerateTestFailures).
 - [docs/examples/rn-packages-monorepo/pr-closed.yml](https://github.com/rnw-community/mobile-ci/blob/main/docs/examples/rn-packages-monorepo/pr-closed.yml): RN packages monorepo: cancel a closed PR's runs.
+- [docs/examples/one-mac-expo-app/e2e.yml](https://github.com/rnw-community/mobile-ci/blob/main/docs/examples/one-mac-expo-app/e2e.yml): Expo app with one Mac: iOS e2e on a simulator in the Mac's own runner, GitHub-hosted Linux for the rest, no simlock farm.
 
 ## Reusable workflows
 
@@ -55,6 +57,7 @@ docs/examples/README.md. Start from the complete, CI-checked examples, then read
 ## Guides
 
 - [docs/repack.md](https://github.com/rnw-community/mobile-ci/blob/main/docs/repack.md): How a pull request gets its binary without compiling native code: the native key, the published base binary, the repack, the fingerprint.config.js contract and the required permissions.
+- [docs/one-mac.md](https://github.com/rnw-community/mobile-ci/blob/main/docs/one-mac.md): iOS e2e with one Apple silicon Mac and no farm: setup, limits, and why the simulator runs in the runner.
 - [docs/self-hosted-runners.md](https://github.com/rnw-community/mobile-ci/blob/main/docs/self-hosted-runners.md): Host provisioning: the x86_64 Linux repack and KVM pools, macOS Xcode pools, linux-aarch64 Redroid hosts, the prewarm manifest.
 - [CONTRIBUTING.md](https://github.com/rnw-community/mobile-ci/blob/main/CONTRIBUTING.md): Versioning, third-party pinning, self-references, local and fleet validation.
 - [RELEASE.md](https://github.com/rnw-community/mobile-ci/blob/main/RELEASE.md): The exact tag-and-publish procedure for a release.

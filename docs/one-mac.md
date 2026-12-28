@@ -80,7 +80,8 @@ and `e2e/.e2e`.
 [`docs/examples/one-mac-expo-app/e2e.yml`](examples/one-mac-expo-app/e2e.yml) to
 `.github/workflows/e2e.yml`. Change the app id, and the workspace and scheme:
 `expo prebuild` names both after `name` in `app.json`, letters and digits only,
-so `my-app` gives `myapp.xcworkspace` and `myapp`.
+so `my-app` gives `myapp.xcworkspace` and `myapp`. If the app does not use npm,
+change `install-command` too.
 
 **5. Pull requests from strangers.** The example skips pull requests from forks.
 Keep its `if:` in a workflow of your own too: with no farm token to miss,
