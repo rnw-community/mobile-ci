@@ -518,6 +518,7 @@ jobs:
                   E2E_RETRIES: ${{ inputs.e2e-retries }}
                   E2E_IN_PLAN_JOB: ${{ inputs.e2e-in-plan-job }}
                   SIMLOCK_URL: ${{ inputs.simlock-url }}
+                  HAS_SIMLOCK_TOKEN: ${{ secrets.simlock-token != '' }}
                   E2E_LABELS: ${{ inputs.e2e-runner-labels }}
                   BUILD_LABELS: ${{ inputs.build-runner-labels }}
                   REPACK_LABELS: ${{ inputs.repack-runner-labels }}
@@ -528,27 +529,26 @@ jobs:
                     echo "::error::simulator-device runs the suite on your own Mac, but $1"
                     fail=1
                   }
-                  # Labels as GitHub compares them: any order, any case. "a,b,c" for ["B", "c", "A"].
-                  labels() { jq -r '[.] | flatten | map(ascii_downcase) | sort | join(",")' <<< "${1:-[]}" 2>/dev/null || echo invalid; }
-                  if [ -n "$SIMLOCK_URL" ]; then missing "simlock-url names a farm too. Pass one of the two."; fi
+                  # Labels as GitHub compares them, in any order and case: ",b,macos," for ["macOS", "B"].
+                  labels() { jq -r '[.] | flatten(1) | map(ascii_downcase) | sort | "," + join(",") + ","' <<< "${1:-[]}" 2>/dev/null || echo invalid; }
+                  if [ -n "$SIMLOCK_URL" ] || [ "$HAS_SIMLOCK_TOKEN" = true ]; then missing "simlock-url or simlock-token names a farm too. Pass neither of them."; fi
                   if [ "$E2E_WORKERS" != 1 ]; then missing "e2e-workers is '$E2E_WORKERS'. One simulator runs one worker; leave it at 1."; fi
                   case "$E2E_RETRIES" in '' | *[!0-9]*) missing "e2e-retries is '$E2E_RETRIES'. It must be a whole number." ;; esac
                   if [ "$E2E_IN_PLAN_JOB" = true ]; then missing "e2e-in-plan-job runs it in the plan job, which has no simulator. Remove it."; fi
                   for pair in "e2e-runner-labels=$E2E_LABELS" "build-runner-labels=$BUILD_LABELS" "repack-runner-labels=$REPACK_LABELS"; do
                     case "${pair%%=*}:$(labels "${pair#*=}")" in
                       *:invalid) missing "${pair%%=*} is not a JSON array of labels: ${pair#*=}" ;;
-                      repack-runner-labels:self-hosted,trf-linux-amd64-2x4) missing "repack-runner-labels is still the default $REPACK_LABELS, a Linux pool of your own. Without one, set it to [\"ubuntu-latest\"]." ;;
-                      repack-runner-labels:?*) ;;
-                      *:) missing "${pair%%=*} is empty. Set it to the labels of your runner, e.g. [\"self-hosted\",\"macos-maestro\"]." ;;
+                      *:,,) missing "${pair%%=*} is empty. Set it to the labels of your runner, e.g. [\"self-hosted\",\"macos-maestro\"]." ;;
+                      repack-runner-labels:,self-hosted,trf-linux-amd64-2x4,) missing "repack-runner-labels is still the default $REPACK_LABELS, a Linux pool of your own. Without one, set it to [\"ubuntu-latest\"]." ;;
+                      repack-runner-labels:* | *,macos,*) ;;
                       *ubuntu* | *linux* | *windows*) missing "${pair%%=*} is ${pair#*=}, which is not a Mac." ;;
                     esac
                   done
-                  if [ "$(labels "$BUILD_LABELS")" = arm64,macos,self-hosted ]; then
-                    case ",$(labels "$E2E_LABELS")," in
-                      *,macos,*) ;;
-                      *) missing "build-runner-labels is still the default $BUILD_LABELS, which e2e-runner-labels $E2E_LABELS does not share. Set it to your Mac's own labels too." ;;
-                    esac
-                  fi
+                  # A Mac registered by hand carries GitHub's default labels. A runner of `fleet setup` has only its own.
+                  case "$(labels "$BUILD_LABELS"):$(labels "$E2E_LABELS")" in
+                    ,arm64,macos,self-hosted,:*,macos,*) ;;
+                    ,arm64,macos,self-hosted,:*,macos-maestro,*) missing "build-runner-labels is still the default $BUILD_LABELS, which it does not carry. Set it to [\"self-hosted\",\"macos-builder\"]." ;;
+                  esac
                   E2E_DIR="${E2E_DIR#./}"
                   if [ -z "$E2E_DIR" ] || ! gh api "repos/$GITHUB_REPOSITORY/contents/${E2E_DIR%/}/package.json?ref=$GITHUB_SHA" --silent; then
                     missing "'$E2E_DIR/package.json' could not be read at this commit. e2e-dir must be the committed directory of the e2e project."
