@@ -82,11 +82,12 @@ and `e2e/.e2e`.
 `expo prebuild` names both after `name` in `app.json`, letters and digits only,
 so `my-app` gives `myapp.xcworkspace` and `myapp`.
 
-**5. Pull requests from strangers.** The example skips pull requests from
-forks, but a fork can change the workflow file in its own pull request. If the
-repository is public, set Settings > Actions > General > Approval for running
-fork pull request workflows to all external contributors, and read the workflow
-changes before you approve a run.
+**5. Pull requests from strangers.** The example skips pull requests from forks.
+Keep its `if:` in a workflow of your own too: with no farm token to miss,
+nothing else in the run stops a fork. A fork can still change the workflow file
+in its own pull request. If the repository is public, set Settings > Actions >
+General > Approval for running fork pull request workflows to all external
+contributors, and read the workflow changes before you approve a run.
 
 The first run compiles the app on the Mac. The run on `main` also publishes it,
 so later pull requests only replace its JavaScript, on Linux. When there is no
@@ -123,7 +124,8 @@ runner that runs the job:
 | Speed | one simulator, started in every job | several warm simulators at once |
 
 A farm pays off once one simulator is too slow. The change is small then: set
-`simlock-url` and the `simlock-token` secret instead of `simulator-device`. In
-the e2e config, lease the device with
-[`simlockDevices`](../packages/e2e-simlock/README.md) and add
-`appPath: process.env.E2E_APP_PATH` to `app`, so that the app is installed on it.
+`simlock-url` and the `simlock-token` secret instead of `simulator-device` and
+`e2e-runner-labels`, so that the tests run on Linux. In the e2e config, lease
+the device with [`simlockDevices`](../packages/e2e-simlock/README.md) and add
+`appPath: process.env.E2E_APP_PATH` to `app`, so that the app is installed on
+it.
