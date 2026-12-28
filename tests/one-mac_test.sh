@@ -52,6 +52,7 @@ E2E_LABELS=["ubuntu-latest"]|which is not a Mac
 E2E_LABELS=["self-hosted","trf-linux-amd64-2x4"]|which is not a Mac
 E2E_LABELS=my-mac|e2e-runner-labels is not a JSON array
 E2E_LABELS=[["self-hosted","macos-maestro"]]|e2e-runner-labels is not a JSON array
+E2E_LABELS=["self-hosted",""]|e2e-runner-labels is not a JSON array
 E2E_LABELS=[]|e2e-runner-labels is empty
 REPACK_LABELS=ubuntu-latest|repack-runner-labels is not a JSON array
 BUILD_LABELS=["ubuntu-latest"]|build-runner-labels is ["ubuntu-latest"], which is not a Mac
@@ -64,6 +65,7 @@ E2E_RETRIES=oops|e2e-retries is 'oops'
 E2E_IN_PLAN_JOB=true|e2e-in-plan-job runs it in the plan job
 E2E_DIR=tests/e2e|'tests/e2e/package.json' could not be read
 E2E_DIR=|'/package.json' could not be read
+E2E_DIR=./|'/package.json' could not be read
 CASES
 
 case_start 'every problem is named at once'

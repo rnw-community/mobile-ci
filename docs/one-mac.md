@@ -19,7 +19,8 @@ carry the labels in the example. With any other self-hosted runner:
 
 - install Xcode, an iOS 18.5+ simulator runtime, Homebrew, and with it `cocoapods`,
   `ccache`, `coreutils` and `jq`;
-- pass its Xcode as `xcode-version` and `xcode-build`;
+- pass its Xcode as `xcode-version` and `xcode-build`, and as `simulator-device` a
+  name from `xcrun simctl list devicetypes`;
 - pass its labels as both `build-runner-labels` and `e2e-runner-labels`.
 
 **2. The app.** Set `ios.bundleIdentifier` in `app.json`, and add a
