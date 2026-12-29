@@ -1,24 +1,26 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export type Platform = 'ios' | 'android';
 
 /**
  * A lease request that ended while it waited in the farm's queue: a 524 from the public tunnel (`Invalid daemon response`),
- * a dropped connection, agent-device's own limit or the gateway's. Or one the farm granted on a warm emulator that has
+ * a dropped connection or agent-device's own limit. Or one the farm granted on a warm emulator that has
  * left adb, which it reclaims within a minute. The slot releases it and asks again.
+ * An answer the farm marks `retriable` itself needs no entry here.
  */
 export const LEASE_ASK_AGAIN =
-    /Invalid daemon response|error code: 524|Failed to communicate with daemon|Failed to read daemon response|Daemon request timed out|timed out waiting for a device|No Android device with serial/i;
+    /Invalid daemon response|error code: 524|Failed to communicate with daemon|Failed to read daemon response|Daemon request timed out|No Android device with serial/i;
 
 /**
  * Errors that mean the farm, not one device, failed (simlock's gateway and agent-device wording): never worth a device swap.
  * "No worker in the fleet can currently serve" is the gateway's answer while every worker that could serve is drained,
- * as during a farm upgrade: a lease request waits it out within the queue deadline.
+ * as during a farm upgrade, and "The gateway is updating" is its own: a lease request waits both out within the queue deadline.
  */
 export const FARM_DOWN =
-    /not connected to the gateway|no worker connected|no worker in the fleet can currently serve|Remote daemon is unavailable|ECONNREFUSED|ETIMEDOUT|fetch failed|error code: 52\d/i;
+    /not connected to the gateway|no worker connected|no worker in the fleet can currently serve|gateway is (?:updating|stopping)|Remote daemon is unavailable|ECONNREFUSED|ETIMEDOUT|fetch failed|error code: 52\d/i;
 
 /** The tunnel answering an upload in place of the farm (a 524 past its 100 s limit): no install was sent, so the upload can be sent again. */
 export const UPLOAD_CUT = /Invalid upload response: error code: 52\d/i;
@@ -26,26 +28,6 @@ export const UPLOAD_CUT = /Invalid upload response: error code: 52\d/i;
 /** The pause before asking a farm that turned a request away at once: 10 s plus up to 5 s of jitter. */
 const RETRY_MS = 10_000;
 const RETRY_JITTER_MS = 5_000;
-
-export type Pause = (ms: number, signal: AbortSignal) => Promise<void>;
-
-/** Waits `ms`, or rejects with the signal's reason as soon as it aborts. */
-export const pause: Pause = (ms, signal) =>
-    new Promise((resolve, reject) => {
-        if (signal.aborted) {
-            reject(signal.reason);
-            return;
-        }
-        const onAbort = (): void => {
-            clearTimeout(timer);
-            reject(signal.reason);
-        };
-        const timer = setTimeout(() => {
-            signal.removeEventListener('abort', onAbort);
-            resolve();
-        }, ms);
-        signal.addEventListener('abort', onAbort, { once: true });
-    });
 
 export interface QueuedAllocation<L> {
     readonly platform: Platform;
@@ -57,7 +39,7 @@ export interface QueuedAllocation<L> {
     readonly signal: AbortSignal;
     readonly queueMs: number;
     readonly now?: () => number;
-    readonly pause?: Pause;
+    readonly pause?: (ms: number, signal: AbortSignal) => Promise<unknown>;
 }
 
 /**
@@ -69,7 +51,7 @@ export interface QueuedAllocation<L> {
  */
 export async function allocateQueued<L>(queue: QueuedAllocation<L>): Promise<L> {
     const now = queue.now ?? Date.now;
-    const wait = queue.pause ?? pause;
+    const wait = queue.pause ?? ((ms, ended) => sleep(ms, undefined, { signal: ended }));
     const deadline = AbortSignal.timeout(queue.queueMs);
     const signal = AbortSignal.any([queue.signal, deadline]);
     let said = 'every device is taken';
@@ -81,7 +63,8 @@ export async function allocateQueued<L>(queue: QueuedAllocation<L>): Promise<L> 
             return await queue.allocate(leaseId, signal);
         } catch (cause) {
             const message = cause instanceof Error ? cause.message : String(cause);
-            if (!signal.aborted && !LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
+            const { retriable } = (cause as { details?: { retriable?: unknown } }).details ?? {};
+            if (!signal.aborted && retriable !== true && !LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
                 throw cause;
             }
             await queue.release(leaseId).catch(() => undefined);

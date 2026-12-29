@@ -120,7 +120,7 @@ stub "$dir" curl 'touch "$GITHUB_WORKSPACE/asked"; exit 7'
 mkdir -p "$dir/work/Base.app"
 # shellcheck disable=SC2016 # expanded by the suite command.
 run_step "$dir" E2E_PLATFORM=ios E2E_APP_PATH="$dir/work/Base.app" E2E_APP_ID=a E2E_TARGET=app E2E_WORKERS=1 E2E_RETRIES=0 E2E_SESSION=s \
-    E2E_CAPACITY_WAIT_MINUTES=10 E2E_FULL_CAPACITY_WAIT_MINUTES=5 E2E_JOB_TIMEOUT_MINUTES=0 E2E_JOB_STARTED_AT= SIMLOCK_URL= SIMLOCK_TOKEN= E2E_DEVICE=U-1 \
+    E2E_JOB_TIMEOUT_MINUTES=0 E2E_JOB_STARTED_AT= SIMLOCK_URL= SIMLOCK_TOKEN= E2E_DEVICE=U-1 \
     E2E_COMMAND='echo "$E2E_DEVICE $E2E_WORKERS" > got; mkdir -p .e2e; echo "{\"run\":{\"status\":\"passed\",\"summary\":{\"executed\":1,\"failed\":0}}}" > .e2e/report.json'
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" && assert_equals 'U-1 1' "$(cat "$dir/work/got")" 'suite environment' \
     && assert_equals no "$([ -e "$dir/work/asked" ] && echo yes || echo no)" 'farm asked' \

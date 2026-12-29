@@ -5,10 +5,11 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createAgentDeviceClient } from 'agent-device';
 
-import { allocateQueued, FARM_DOWN, gather, LEASE_ASK_AGAIN, pause, recordLease, UPLOAD_CUT, type QueuedAllocation } from '../src/farm.ts';
+import { allocateQueued, FARM_DOWN, gather, LEASE_ASK_AGAIN, recordLease, UPLOAD_CUT, type QueuedAllocation } from '../src/farm.ts';
 
 describe('LEASE_ASK_AGAIN', () => {
     it('matches only a lease request worth asking again', () => {
@@ -16,26 +17,8 @@ describe('LEASE_ASK_AGAIN', () => {
         assert.ok(LEASE_ASK_AGAIN.test('Invalid daemon response: <html>'));
         // A warm emulator that left adb (mobile-ci#333): the farm reclaims it within a minute.
         assert.ok(LEASE_ASK_AGAIN.test('No Android device with serial emulator-5588'));
-        // The gateway's own limit on a queued request, which a runner on its LAN reaches.
-        assert.ok(LEASE_ASK_AGAIN.test('timed out waiting for a device; nothing was leased'));
         for (const other of ['error code: 502', 'error code: 522', 'LEASE_NOT_FOUND', 'fetch failed', 'refused: name --platform ios or android']) {
             assert.ok(!LEASE_ASK_AGAIN.test(other), other);
-        }
-    });
-
-    it('knows how the real client reports a request that the tunnel ended or dropped', async () => {
-        const endings: ((response: ServerResponse) => void)[] = [
-            response => response.writeHead(524).end('error code: 524'),
-            response => response.socket?.destroy(),
-            response => response.writeHead(200, { 'content-length': '9' }).write('{', () => response.socket?.destroy())
-        ];
-        for (const end of endings) {
-            const farm = createServer((request, response) => (request.method === 'GET' ? void response.end('{"ok":true,"rpcProtocolVersion":3}') : end(response)));
-            await new Promise<void>(resolve => farm.listen(0, '127.0.0.1', resolve));
-            const client = createAgentDeviceClient({ daemonBaseUrl: `http://127.0.0.1:${(farm.address() as AddressInfo).port}`, daemonAuthToken: 'tok', session: 's' });
-            await assert.rejects(client.leases.allocate({ tenant: 't', runId: 'r', leaseId: 'a'.repeat(32), leaseProvider: 'proxy', platform: 'android', target: 'mobile' }), LEASE_ASK_AGAIN);
-            farm.closeAllConnections();
-            farm.close();
         }
     });
 });
@@ -57,6 +40,7 @@ describe('FARM_DOWN', () => {
             'not connected to the gateway',
             'No worker connected',
             'refused by simlock: No worker in the fleet can currently serve this request',
+            'refused by simlock: The gateway is updating',
             'Remote daemon is unavailable',
             'connect ECONNREFUSED',
             'ETIMEDOUT',
@@ -70,6 +54,8 @@ describe('FARM_DOWN', () => {
         }
     });
 });
+
+const pause = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal });
 
 /** A queue with a fake clock that advances by each pause. */
 function queue<L>(overrides: Partial<QueuedAllocation<L>> & Pick<QueuedAllocation<L>, 'allocate'>) {
@@ -141,6 +127,32 @@ describe('allocateQueued', () => {
             assert.equal(await allocateQueued(q), 'lease');
             assert.equal(pauses.length, 1, refusal);
             assert.ok(pauses[0]! >= 10_000 && pauses[0]! < 15_000);
+        }
+    });
+
+    it('asks again after every way the farm or the tunnel ends a request, as the real client reports it', async () => {
+        const refusal = { code: -32000, message: 'refused by simlock: Daemon connection closed', data: { code: 'COMMAND_FAILED', message: 'refused by simlock: Daemon connection closed', retriable: true } };
+        const endings: ((response: ServerResponse) => void)[] = [
+            response => response.writeHead(502).end(JSON.stringify({ jsonrpc: '2.0', id: 1, error: refusal })),
+            response => response.writeHead(524).end('error code: 524'),
+            response => response.socket?.destroy(),
+            response => response.writeHead(200, { 'content-length': '9' }).write('{', () => response.socket?.destroy())
+        ];
+        for (const end of endings) {
+            const farm = createServer((request, response) => (request.method === 'GET' ? void response.end('{"ok":true,"rpcProtocolVersion":3}') : end(response)));
+            await new Promise<void>(resolve => farm.listen(0, '127.0.0.1', resolve));
+            const client = createAgentDeviceClient({ daemonBaseUrl: `http://127.0.0.1:${(farm.address() as AddressInfo).port}`, daemonAuthToken: 'tok', session: 's' });
+            let calls = 0;
+            const { q, released } = queue<unknown>({
+                allocate: async leaseId => {
+                    calls += 1;
+                    return calls > 1 ? 'lease' : client.leases.allocate({ tenant: 't', runId: 'r', leaseId, leaseProvider: 'proxy', platform: 'android', target: 'mobile' });
+                }
+            });
+            assert.equal(await allocateQueued(q), 'lease');
+            assert.equal(released.length, 1);
+            farm.closeAllConnections();
+            farm.close();
         }
     });
 
@@ -264,16 +276,6 @@ describe('gather', () => {
             }),
             { message: 'refused 0' }
         );
-    });
-});
-
-describe('pause', () => {
-    it('resolves after the delay and rejects on an abort', async () => {
-        await pause(5, new AbortController().signal);
-        const controller = new AbortController();
-        const waiting = pause(60_000, controller.signal);
-        controller.abort(new Error('stop'));
-        await assert.rejects(waiting, { message: 'stop' });
     });
 });
 

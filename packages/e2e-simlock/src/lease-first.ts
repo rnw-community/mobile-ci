@@ -11,13 +11,7 @@ type EngineHandle = ReturnType<typeof mobile>;
 export function leaseFirst(engine: EngineHandle, farm: SimlockDevices): EngineHandle {
     return Object.freeze({
         ...engine,
-        prepare: async (info: Parameters<NonNullable<EngineHandle['prepare']>>[0]) => {
-            const slots = info.slots === 0 ? 0 : await farm.gather(info);
-            try {
-                return await engine.prepare?.({ ...info, slots });
-            } finally {
-                await farm.giveBackUnused(info);
-            }
-        }
+        prepare: async (info: Parameters<NonNullable<EngineHandle['prepare']>>[0]) =>
+            info.slots === 0 ? engine.prepare?.(info) : farm.withDevices(info, async slots => engine.prepare?.({ ...info, slots }))
     });
 }

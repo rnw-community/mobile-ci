@@ -92,10 +92,8 @@ type Run = Pick<DeviceRequest, 'runId' | 'targetName' | 'projectRoot' | 'signal'
 
 /** The provider `simlockDevices` returns: a `DeviceProvider` that can lease before the engine asks, for `leaseFirst`. */
 export interface SimlockDevices extends DeviceProvider {
-    /** Leases up to `slots` devices for the run's target and keeps them for `acquire`; answers with how many the farm granted. */
-    gather(run: Run & { readonly slots: number }): Promise<number>;
-    /** Gives back what `gather` leased and no `acquire` took. */
-    giveBackUnused(run: Run): Promise<void>;
+    /** Leases up to `slots` devices for the run's target, calls `start` with how many the farm granted, and gives back those no `acquire` in it took. */
+    withDevices<T>(run: Run & { readonly slots: number }, start: (slots: number) => Promise<T>): Promise<T>;
 }
 
 /** The wait before an upload the tunnel cut off is sent again, times the attempt: long enough for other uploads to finish. */
@@ -258,13 +256,17 @@ export function createProvider(
             clientId: granted.clientId ?? base.clientId,
             ...(granted.deviceKey === undefined ? {} : { deviceKey: granted.deviceKey })
         };
-        recordLease(projectRoot, granted.leaseId);
         // A simulator by UDID (`ios:mobile:<udid>`), an emulator by adb serial (`android:mobile:<serial>`):
         // the proxy lists every device the token holds, so each command names the leased one.
         const deviceId = granted.deviceKey?.split(':').pop();
-        if (!deviceId) {
+        try {
+            recordLease(projectRoot, granted.leaseId);
+            if (!deviceId) {
+                throw new Error(`simlock lease ${granted.leaseId} names no device (deviceKey ${String(granted.deviceKey)})`);
+            }
+        } catch (cause) {
             await giveBack({ id: granted.leaseId, stop: () => undefined }, log);
-            throw new Error(`simlock lease ${granted.leaseId} names no device (deviceKey ${String(granted.deviceKey)})`);
+            throw cause;
         }
         log(`simlock lease ${granted.leaseId} granted in ${Date.now() - started} ms (${device} ${deviceId})`);
         let missed = 0;
@@ -357,19 +359,28 @@ export function createProvider(
 
     return {
         name: 'simlock',
-        async gather(run): Promise<number> {
+        async withDevices(run, start) {
             await checkFarm(run.log);
-            const devices = await gather(run.slots, restMs, run.signal, (slot, signal) => lease(run, signal, String(slot)));
+            const devices = await gather(run.slots, restMs, run.signal, (slot, signal) =>
+                lease(run, signal, String(slot)).catch((cause: unknown) => {
+                    if (!signal.aborted) {
+                        run.log(`simlock: no device for slot ${slot}: ${String(cause)}`);
+                    }
+                    throw cause;
+                })
+            );
+            const granted = devices.length;
             gathered.set(runTarget(run), devices);
-            if (devices.length < run.slots) {
-                run.log(`simlock: leased ${devices.length} of ${run.slots} ${platform} devices; starting with those`);
+            try {
+                run.signal.throwIfAborted();
+                if (granted < run.slots) {
+                    run.log(`simlock: leased ${granted} of ${run.slots} ${platform} devices; starting with those`);
+                }
+                return await start(granted);
+            } finally {
+                gathered.delete(runTarget(run));
+                await Promise.all(devices.map(leased => giveBack(leased, run.log)));
             }
-            return devices.length;
-        },
-        async giveBackUnused(run): Promise<void> {
-            const unused = gathered.get(runTarget(run)) ?? [];
-            gathered.delete(runTarget(run));
-            await Promise.all(unused.map(leased => giveBack(leased, run.log)));
         },
         async acquire(request: DeviceRequest): Promise<DeviceLease> {
             if (request.platform !== platform) {

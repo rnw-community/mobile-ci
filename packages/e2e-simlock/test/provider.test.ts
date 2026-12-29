@@ -407,6 +407,12 @@ describe('acquire and release', () => {
         assert.equal(farm.calls.install.length, 0);
     });
 
+    it('releases a granted lease that cannot be recorded', async () => {
+        const farm = fakeFarm(['android:mobile:e-1']);
+        await assert.rejects(createProvider(android, farm.load).acquire(request('android', { projectRoot: '/dev/null' }).req), { code: 'ENOTDIR' });
+        assert.equal(farm.calls.release.length, 1);
+    });
+
     it('a failed release still closes the relay, and reports the failure', async () => {
         const farm = fakeFarm(['android:mobile:e-1']);
         const provider = createProvider(android, farm.load);
@@ -484,6 +490,14 @@ describe('leaseFirst', () => {
         }
     });
 
+    it('says why a slot got no device when the run starts without it', async () => {
+        const farm = fakeFarm(['android:mobile:e-1', undefined]);
+        const provider = createProvider(android, farm.load);
+        const { info: asked, logs } = info(2);
+        assert.equal(await provider.withDevices(asked, async slots => slots), 1);
+        assert.ok(logs.some(line => /^simlock: no device for slot 1: .*names no device/.test(line)), logs.join('\n'));
+    });
+
     it('gives back the devices an engine that failed before leasing left over', async () => {
         const farm = fakeFarm(['android:mobile:e-1']);
         const provider = createProvider(android, farm.load);
@@ -496,9 +510,11 @@ describe('leaseFirst', () => {
         const farm = fakeFarm(['android:mobile:e-1']);
         const provider = createProvider(android, farm.load);
         const abort = new AbortController();
-        const preparing = leaseFirst(engine(provider, [], []), provider).prepare!(info(2, { signal: abort.signal }).info) as Promise<unknown>;
+        const slots: number[] = [];
+        const preparing = leaseFirst(engine(provider, slots, []), provider).prepare!(info(2, { signal: abort.signal }).info) as Promise<unknown>;
         setTimeout(() => abort.abort(new Error('interrupted')), 30);
         await assert.rejects(preparing, { message: 'interrupted' });
+        assert.deepEqual(slots, [], 'the engine never starts');
         assert.ok(farm.calls.release.some(({ deviceKey }) => deviceKey === 'android:mobile:e-1'));
     });
 
