@@ -96,8 +96,8 @@ wanted = {
 }
 names = [step.get('name') for step in workflow['jobs']['e2e']['steps']]
 problems = [f'{name}: {conditions.get(name)!r}' for name, condition in wanted.items() if conditions.get(name) != condition]
-if not names.index('Start a simulator on this Mac') < names.index('Apply e2e-secrets-env') < names.index('Install the app on the simulator'):
-    problems.append('secrets come after the simulator setup, and before E2E_DEVICE, which they must not replace')
+if not names.index('Load the test data') < names.index('Start a simulator on this Mac') < names.index('Apply e2e-secrets-env') < names.index('Install the app on the simulator'):
+    problems.append('the wait comes before the simulator, and the secrets after it and before E2E_DEVICE, which they must not replace')
 if call['inputs']['simulator-device']['default'] != '':
     problems.append('simulator-device must default to the farm')
 print('\n'.join(problems))

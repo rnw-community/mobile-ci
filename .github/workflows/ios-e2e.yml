@@ -189,6 +189,18 @@ on:
                 type: boolean
                 required: false
                 default: false
+            e2e-env-job:
+                description: Exact name of the job that prepares test data in this run.
+                type: string
+                default: ''
+            e2e-env-artifact:
+                description: Artifact from e2e-env-job containing one KEY=VALUE file.
+                type: string
+                default: ''
+            e2e-env-timeout-minutes:
+                description: Minutes to wait for e2e-env-job before the suite, added to the timeout of the job that runs it.
+                type: number
+                default: 60
             e2e-timeout-minutes:
                 description: >-
                     Timeout of the e2e job. The suite is interrupted 5 minutes before it, so
@@ -502,12 +514,19 @@ jobs:
             targets: ${{ steps.targets.outputs.targets }}
             artifact-scope: ${{ steps.targets.outputs.artifact-scope }}
             e2e-in-plan: ${{ steps.plan-suite.outputs.enabled }}
+            e2e-job-minutes: ${{ steps.plan-suite.outputs.e2e-minutes }}
             plan-timeout-minutes: ${{ steps.plan-suite.outputs.minutes }}
         steps:
             - name: Apply RunsOn cache bypass
               uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
+            - name: Validate the test data inputs
+              if: (inputs.e2e-env-job == '') != (inputs.e2e-env-artifact == '')
+              shell: bash
+              run: |
+                  echo "::error::Set e2e-env-job and e2e-env-artifact together"
+                  exit 1
             - name: Validate a call without a simlock farm
               if: inputs.simulator-device != ''
               shell: bash
@@ -674,10 +693,13 @@ jobs:
                   TARGETS: ${{ steps.targets.outputs.targets }}
                   REPACK_TIMEOUT: ${{ inputs.repack-timeout-minutes }}
                   E2E_TIMEOUT: ${{ inputs.e2e-timeout-minutes }}
+                  WAIT_TIMEOUT: ${{ inputs.e2e-env-job != '' && inputs.e2e-env-timeout-minutes || 0 }}
               run: |
                   enabled=$(jq --argjson requested "$REQUESTED" '$requested and any(.[]; .buildStrategy != "native")' <<< "$TARGETS")
+                  e2e_minutes=$((E2E_TIMEOUT + WAIT_TIMEOUT))
+                  echo "e2e-minutes=$e2e_minutes" >> "$GITHUB_OUTPUT"
                   minutes=$REPACK_TIMEOUT
-                  if [ "$enabled" = true ]; then minutes=$((REPACK_TIMEOUT + E2E_TIMEOUT)); fi
+                  if [ "$enabled" = true ]; then minutes=$((REPACK_TIMEOUT + e2e_minutes)); fi
                   echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
                   echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
 
@@ -1137,7 +1159,7 @@ jobs:
             contents: read
             actions: read
         runs-on: ${{ fromJSON(inputs.e2e-runner-labels != '' && inputs.e2e-runner-labels || inputs.repack-runner-labels) }}
-        timeout-minutes: ${{ inputs.e2e-timeout-minutes }}
+        timeout-minutes: ${{ fromJSON(needs.detect.outputs.e2e-job-minutes) }}
         concurrency:
             group: ${{ inputs.e2e-concurrency-group || format('e2e-ios-{0}-{1}{2}-{3}', github.run_id, github.run_attempt, needs.detect.outputs.artifact-scope, matrix.name) }}
             queue: max
@@ -1188,6 +1210,25 @@ jobs:
               with:
                   version: ${{ inputs.xcode-version }}
                   build: ${{ inputs.xcode-build }}
+            - name: Load the test data
+              if: inputs.e2e-env-job != ''
+              uses: rnw-community/mobile-ci/actions/job-env@v5.4.0 # v5.4.0
+              with:
+                  job-name: ${{ inputs.e2e-env-job }}
+                  artifact: ${{ inputs.e2e-env-artifact }}
+                  timeout-minutes: ${{ inputs.e2e-env-timeout-minutes }}
+                  github-token: ${{ github.token }}
+            - name: Start the suite budget after the wait
+              id: after-wait
+              if: inputs.e2e-env-job != ''
+              shell: bash
+              env:
+                  JOB_STARTED_AT: ${{ steps.job-start.outputs.epoch }}
+                  WAIT_TIMEOUT: ${{ inputs.e2e-env-timeout-minutes }}
+              run: |
+                  now=$(date +%s)
+                  latest=$((JOB_STARTED_AT + WAIT_TIMEOUT * 60))
+                  echo "epoch=$((now < latest ? now : latest))" >> "$GITHUB_OUTPUT"
             - name: Start a simulator on this Mac
               id: simulator
               if: inputs.simulator-device != ''
@@ -1229,7 +1270,7 @@ jobs:
                   capacity-wait-minutes: ${{ inputs.e2e-capacity-wait-minutes }}
                   full-capacity-wait-minutes: ${{ inputs.e2e-full-capacity-wait-minutes }}
                   job-timeout-minutes: ${{ inputs.e2e-timeout-minutes }}
-                  job-started-at: ${{ steps.job-start.outputs.epoch }}
+                  job-started-at: ${{ steps.after-wait.outputs.epoch || steps.job-start.outputs.epoch }}
                   session: e2e-ios-${{ github.run_id }}-${{ github.run_attempt }}${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
                   tolerated: ${{ matrix.tolerateTestFailures }}
                   simlock-url: ${{ inputs.simlock-url }}
