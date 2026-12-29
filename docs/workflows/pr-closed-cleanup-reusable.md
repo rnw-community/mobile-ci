@@ -89,7 +89,7 @@ jobs:
     cleanup:
         permissions:
             actions: write
-        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.4.0 # v5.4.0
 ```
 
 ### Full
@@ -107,7 +107,7 @@ jobs:
         permissions:
             actions: write
             contents: write
-        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.4.0 # v5.4.0
         with:
             ota-preview-release-tag-prefix: ota
             wait-for-runs-timeout-minutes: 30

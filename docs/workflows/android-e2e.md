@@ -170,7 +170,7 @@ hand every repository secret to a third-party workflow.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
         with:
             targets: ...
             e2e-dir: e2e
@@ -285,7 +285,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]
@@ -323,7 +323,7 @@ A repository that copied a simlock provider into its e2e project (budgie's
    workflow installs the package from that tag.
 4. A job of your own that typechecks or runs the e2e project outside these
    workflows (a `tsc` check on pull requests) installs the package first, after
-   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.3.0/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.3.0 e2e`, or the
+   its `npm ci`: `curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.4.0/scripts/fetch-e2e-simlock.sh && bash fetch-e2e-simlock.sh v5.4.0 e2e`, or the
    [`e2e-simlock-install`](../../actions/e2e-simlock-install/README.md) action.
 
 ## Build strategy
@@ -475,7 +475,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
 ```
 
 - `contents: read` — checkout.
@@ -509,7 +509,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]
@@ -539,7 +539,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":""}]
@@ -586,7 +586,7 @@ on:
 jobs:
     e2e:
         if: github.event.action != 'labeled' || github.event.label.name == 'e2e:force'
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
         with:
             e2e-dir: e2e
             simlock-url: https://simlock.example.com
@@ -619,7 +619,7 @@ jobs:
         outputs:
             affected: ${{ steps.affected.outputs.affected }}
         steps:
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.3.0 # v5.3.0
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.4.0 # v5.4.0
               id: affected
               with:
                   checkout: true
@@ -628,7 +628,7 @@ jobs:
                   always-affected: ${{ github.event_name != 'pull_request' }}
     e2e:
         needs: affected
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
         with:
             affected: ${{ needs.affected.outputs.affected }}
 ```

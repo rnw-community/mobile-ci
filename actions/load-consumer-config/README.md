@@ -62,7 +62,7 @@ the object (types, precedence, defaults) is the calling workflow's job.
 
 - name: load-consumer-config
   id: load-config
-  uses: rnw-community/mobile-ci/actions/load-consumer-config@v5.3.0 # v5.3.0
+  uses: rnw-community/mobile-ci/actions/load-consumer-config@v5.4.0 # v5.4.0
   with:
       config-path: .github/store-screenshots.config.json
       allowed-keys: '["capture-scenes","settle-seconds"]'
