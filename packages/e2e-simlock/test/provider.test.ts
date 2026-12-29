@@ -458,8 +458,9 @@ describe('leaseFirst', () => {
         return {
             name: 'mobile',
             prepare: async (info: Info) => {
+                const { runId, targetName, projectRoot, signal, log } = info;
                 slotsSeen.push(info.slots);
-                leases.push(...(await Promise.all(Array.from({ length: info.slots }, (_, slot) => provider.acquire({ ...request('android').req, ...info, slot } as DeviceRequest)))));
+                leases.push(...(await Promise.all(Array.from({ length: info.slots }, (_, slot) => provider.acquire({ ...request('android').req, runId, targetName, projectRoot, signal, log, slot })))));
                 return { workers: leases.length };
             }
         } as unknown as Handle;
