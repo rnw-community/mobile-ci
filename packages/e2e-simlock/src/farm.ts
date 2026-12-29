@@ -5,11 +5,12 @@ import { join } from 'node:path';
 export type Platform = 'ios' | 'android';
 
 /**
- * A lease request the public tunnel cut off while the farm was full (a 524, or the connection dropped), or one the farm
- * granted on a warm emulator that has left adb, which it reclaims within a minute: the slot releases it, waits for a
- * device and asks again.
+ * A lease request that ended while it waited in the farm's queue (a 524 from the public tunnel, a dropped connection, or
+ * the gateway's own limit), or one the farm granted on a warm emulator that has left adb, which it reclaims within a
+ * minute: the slot releases it and asks again.
  */
-export const LEASE_ASK_AGAIN = /Invalid daemon response|error code: 524|socket hang up|other side closed|No Android device with serial/i;
+export const LEASE_ASK_AGAIN =
+    /Invalid daemon response|error code: 524|socket hang up|other side closed|timed out waiting for a device|No Android device with serial/i;
 
 /**
  * Errors that mean the farm, not one device, failed (simlock's gateway and agent-device wording): never worth a device swap.
@@ -22,9 +23,9 @@ export const FARM_DOWN =
 /** The tunnel answering an upload in place of the farm (a 524 past its 100 s limit): no install was sent, so the upload can be sent again. */
 export const UPLOAD_CUT = /Invalid upload response: error code: 52\d/i;
 
-/** How often a queued slot asks the farm for its free count: 10 s plus up to 5 s of jitter. */
-const POLL_MS = 10_000;
-const POLL_JITTER_MS = 5_000;
+/** The pause before asking a farm that turned a request away at once: 10 s plus up to 5 s of jitter. */
+const RETRY_MS = 10_000;
+const RETRY_JITTER_MS = 5_000;
 
 export type Pause = (ms: number, signal: AbortSignal) => Promise<void>;
 
@@ -46,51 +47,14 @@ export const pause: Pause = (ms, signal) =>
         signal.addEventListener('abort', onAbort, { once: true });
     });
 
-const count = (value: unknown): number => (typeof value === 'number' ? value : 0);
-
-/**
- * The platform's free devices on the farm (`GET /v1/status`: limit minus devices leased, warm
- * ones counting as free), capped by the farm-wide slots the farm admits a lease by (`global`:
- * `maxRunning` minus running and reserved devices, warm ones counting as free), or
- * undefined when the farm does not say. Never throws: an unknown count lets the slot ask for a
- * lease and get the farm's own answer.
- */
-export async function freeDevices(url: string, token: string, platform: Platform, fetchImpl: typeof fetch = fetch): Promise<number | undefined> {
-    try {
-        const response = await fetchImpl(`${url.replace(/\/$/, '')}/v1/status`, {
-            headers: { authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(15_000)
-        });
-        if (!response.ok) {
-            return undefined;
-        }
-        const body = (await response.json()) as {
-            capacity?: Partial<Record<Platform, { limit?: unknown; used?: unknown; warm?: unknown }>> & {
-                global?: { maxRunning?: unknown; running?: unknown; reserved?: unknown; warm?: unknown };
-            };
-        };
-        const { limit, used = 0, warm = 0 } = body.capacity?.[platform] ?? {};
-        if (typeof limit !== 'number' || typeof used !== 'number' || typeof warm !== 'number') {
-            return undefined;
-        }
-        const free = limit - (used - warm);
-        const global = body.capacity?.global;
-        return typeof global?.maxRunning === 'number'
-            ? Math.min(free, global.maxRunning - count(global.running) - count(global.reserved) + count(global.warm))
-            : free;
-    } catch {
-        return undefined;
-    }
-}
-
 export interface QueuedAllocation<L> {
     readonly platform: Platform;
     /** Asks the farm for one lease under the given id. */
     readonly allocate: (leaseId: string) => Promise<L>;
     /** Hands back a lease by id; a failure is ignored. */
     readonly release: (leaseId: string) => Promise<unknown>;
-    readonly free: () => Promise<number | undefined>;
     readonly log: (message: string) => void;
+    /** Aborting it must end `allocate` too. */
     readonly signal: AbortSignal;
     readonly queueMs: number;
     readonly now?: () => number;
@@ -98,48 +62,66 @@ export interface QueuedAllocation<L> {
 }
 
 /**
- * `allocate`, queued client-side. A lease request blocks while the farm is full, and through the
- * public Cloudflare tunnel one open past 100 s ends in a 524, so the slot first waits for the farm
- * to report a free device. A request cut off anyway is released by its own id (the farm may still
- * grant it) and asked again, as is one naming an emulator gone from adb or one the farm could not serve because its
- * daemon or worker was briefly down. Any other error fails at once; so does the queue deadline and an abort.
+ * One lease through the farm's own queue. A request waits there while the farm is full, but the public Cloudflare tunnel
+ * ends any request open past 100 s in a 524. One that ended that way, or was aborted, is released by its own id (the farm
+ * may still have granted it), and the slot asks again at once, so it is out of the queue only for a moment. Only a farm
+ * that turned the request away without letting it wait gets a pause first. Any other error fails at once; so does the
+ * queue deadline.
  */
 export async function allocateQueued<L>(queue: QueuedAllocation<L>): Promise<L> {
     const now = queue.now ?? Date.now;
     const wait = queue.pause ?? pause;
     const deadline = now() + queue.queueMs;
-    let waiting = false;
+    let said = '';
     for (;;) {
         queue.signal.throwIfAborted();
-        const free = await queue.free();
-        if (free !== undefined && free <= 0) {
-            if (now() > deadline) {
-                throw new Error(`simlock: no free ${queue.platform} device on the farm within the ${Math.round(queue.queueMs / 60_000)} min queue`);
-            }
-            if (!waiting) {
-                queue.log(`simlock: the farm has no free ${queue.platform} device; waiting for one`);
-                waiting = true;
-            }
-            await wait(POLL_MS + Math.floor(Math.random() * POLL_JITTER_MS), queue.signal);
-            continue;
-        }
         const leaseId = randomBytes(16).toString('hex');
+        const asked = now();
         try {
             return await queue.allocate(leaseId);
         } catch (cause) {
             const message = cause instanceof Error ? cause.message : String(cause);
-            if (!LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
+            if (!queue.signal.aborted && !LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
                 throw cause;
             }
             await queue.release(leaseId).catch(() => undefined);
+            queue.signal.throwIfAborted();
             if (now() > deadline) {
-                throw cause;
+                throw new Error(`simlock: the farm granted no ${queue.platform} device within the ${Math.round(queue.queueMs / 60_000)} min queue (${message})`, { cause });
             }
-            queue.log(`simlock: lease request not served (${message}); waiting to ask again`);
-            // A cut-off that comes back at once (a dropped socket) must not turn the queue into a busy loop.
-            await wait(POLL_MS + Math.floor(Math.random() * POLL_JITTER_MS), queue.signal);
+            if (message !== said) {
+                queue.log(`simlock: no ${queue.platform} device yet (${message}); still asking`);
+                said = message;
+            }
+            if (now() - asked < RETRY_MS) {
+                await wait(RETRY_MS + Math.floor(Math.random() * RETRY_JITTER_MS), queue.signal);
+            }
         }
     }
+}
+
+/**
+ * Leases a device for every slot at once and answers with those granted by `restMs` after the first: all of them, or
+ * fewer on a busy farm, whose other requests are then cancelled. Rejects only when no slot got one.
+ */
+export async function gather<L>(slots: number, restMs: number, signal: AbortSignal, lease: (slot: number, signal: AbortSignal) => Promise<L>): Promise<L[]> {
+    const enough = new AbortController();
+    const either = AbortSignal.any([signal, enough.signal]);
+    let timer: NodeJS.Timeout | undefined;
+    const asks = await Promise.allSettled(
+        Array.from({ length: slots }, async (_, slot) => {
+            const granted = await lease(slot, either);
+            timer ??= setTimeout(() => enough.abort(new Error('simlock: starting without this device')), restMs);
+            return granted;
+        })
+    );
+    clearTimeout(timer);
+    const granted = asks.flatMap(ask => (ask.status === 'fulfilled' ? [ask.value] : []));
+    const refused = asks.find(ask => ask.status === 'rejected');
+    if (granted.length === 0 && refused !== undefined) {
+        throw refused.reason;
+    }
+    return granted;
 }
 
 /**

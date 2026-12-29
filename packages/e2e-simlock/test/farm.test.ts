@@ -4,9 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { allocateQueued, FARM_DOWN, freeDevices, LEASE_ASK_AGAIN, pause, recordLease, UPLOAD_CUT, type QueuedAllocation } from '../src/farm.ts';
-
-const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
+import { allocateQueued, FARM_DOWN, gather, LEASE_ASK_AGAIN, pause, recordLease, UPLOAD_CUT, type QueuedAllocation } from '../src/farm.ts';
 
 describe('LEASE_ASK_AGAIN', () => {
     it('matches only a lease request worth asking again', () => {
@@ -17,6 +15,8 @@ describe('LEASE_ASK_AGAIN', () => {
         assert.ok(LEASE_ASK_AGAIN.test('other side closed'));
         // A warm emulator that left adb (mobile-ci#333): the farm reclaims it within a minute.
         assert.ok(LEASE_ASK_AGAIN.test('No Android device with serial emulator-5588'));
+        // The gateway's own limit on a queued request, which a runner on its LAN reaches.
+        assert.ok(LEASE_ASK_AGAIN.test('timed out waiting for a device; nothing was leased'));
         for (const other of ['error code: 502', 'error code: 522', 'LEASE_NOT_FOUND', 'fetch failed', 'refused: name --platform ios or android']) {
             assert.ok(!LEASE_ASK_AGAIN.test(other), other);
         }
@@ -54,50 +54,6 @@ describe('FARM_DOWN', () => {
     });
 });
 
-describe('freeDevices', () => {
-    const status = { capacity: { ios: { limit: 12, used: 12, warm: 1 }, android: { limit: 2, used: 2, warm: 0 } } };
-
-    it("reads the platform's own capacity, warm devices counting as free, with the bearer token", async () => {
-        const seen: { url: string; auth: string | null }[] = [];
-        const fetchImpl = (async (url: string, init: RequestInit) => {
-            seen.push({ url, auth: new Headers(init.headers).get('authorization') });
-            return json(status);
-        }) as typeof fetch;
-        assert.equal(await freeDevices('https://farm.test/', 'tok', 'ios', fetchImpl), 1);
-        assert.equal(await freeDevices('https://farm.test', 'tok', 'android', fetchImpl), 0);
-        assert.deepEqual(seen[0], { url: 'https://farm.test/v1/status', auth: 'Bearer tok' });
-    });
-
-    it("caps the platform's free devices by the farm-wide slots, warm devices counting as free", async () => {
-        const capacity = { ios: { limit: 10, used: 10, warm: 1 }, android: { limit: 5, used: 3, warm: 0 } };
-        const answer = (global: object) => (async () => json({ capacity: { ...capacity, global } })) as typeof fetch;
-        assert.equal(await freeDevices('https://farm.test', 't', 'android', answer({ maxRunning: 13, running: 12, reserved: 1, warm: 1 })), 1);
-        assert.equal(await freeDevices('https://farm.test', 't', 'android', answer({ maxRunning: 13, running: 13, reserved: 0, warm: 0 })), 0);
-        assert.equal(await freeDevices('https://farm.test', 't', 'ios', answer({ maxRunning: 13, running: 11, reserved: 0, warm: 1 })), 1);
-    });
-
-    it('never counts shut-down devices against the farm-wide slots', async () => {
-        const status = { capacity: { ios: { limit: 10, used: 10, warm: 0 }, android: { limit: 5, used: 3, warm: 0 }, global: { maxRunning: 13, running: 10, reserved: 0, warm: 0 } } };
-        assert.equal(await freeDevices('https://farm.test', 't', 'android', (async () => json(status)) as typeof fetch), 2);
-    });
-
-    it('is undefined, never an error, when the farm does not say', async () => {
-        const cases: (() => Promise<Response>)[] = [
-            async () => json(status, 503),
-            async () => json({ capacity: { ios: { limit: 4 } } }),
-            async () => json({ capacity: { android: { used: 1 } } }),
-            async () => json({ capacity: { android: { limit: '2' } } }),
-            async () => new Response('not json'),
-            async () => {
-                throw new TypeError('fetch failed');
-            }
-        ];
-        for (const answer of cases) {
-            assert.equal(await freeDevices('https://farm.test', 't', 'android', answer as typeof fetch), undefined);
-        }
-    });
-});
-
 /** A queue with a fake clock that advances by each pause. */
 function queue<L>(overrides: Partial<QueuedAllocation<L>> & Pick<QueuedAllocation<L>, 'allocate'>) {
     let clock = 0;
@@ -109,7 +65,6 @@ function queue<L>(overrides: Partial<QueuedAllocation<L>> & Pick<QueuedAllocatio
         release: async id => {
             released.push(id);
         },
-        free: async () => undefined,
         log: line => logs.push(line),
         signal: new AbortController().signal,
         queueMs: 60_000,
@@ -123,79 +78,53 @@ function queue<L>(overrides: Partial<QueuedAllocation<L>> & Pick<QueuedAllocatio
     return { q, logs, pauses, released, tick: (ms: number) => (clock += ms) };
 }
 
+const CUT_OFF_MS = 100_000;
+
 describe('allocateQueued', () => {
-    it('asks at once when the farm does not report its free count', async () => {
+    it("asks the farm at once, so the slot waits in the farm's own queue", async () => {
         const ids: string[] = [];
-        const { q, pauses } = queue({ allocate: async id => (ids.push(id), 'lease') });
+        const { q, pauses, logs } = queue({ allocate: async id => (ids.push(id), 'lease') });
         assert.equal(await allocateQueued(q), 'lease');
-        assert.equal(pauses.length, 0);
+        assert.deepEqual([pauses, logs], [[], []]);
         assert.match(ids[0]!, /^[0-9a-f]{32}$/);
     });
 
-    it('waits while the farm is full, logging once, then asks', async () => {
-        const free = [0, 0, 1];
-        const { q, logs, pauses } = queue({ free: async () => free.shift(), allocate: async () => 'lease' });
-        assert.equal(await allocateQueued(q), 'lease');
-        assert.equal(pauses.length, 2);
-        assert.ok(pauses.every(ms => ms >= 10_000 && ms < 15_000));
-        assert.deepEqual(logs, ['simlock: the farm has no free android device; waiting for one']);
-    });
-
-    it('fails closed at the queue deadline', async () => {
-        const { q } = queue({ free: async () => 0, allocate: async () => assert.fail('must not ask a full farm') });
-        await assert.rejects(allocateQueued(q), { message: 'simlock: no free android device on the farm within the 1 min queue' });
-    });
-
-    it('releases a cut-off request by its own id and asks again under a new one', async () => {
+    it('releases a request the tunnel cut off by its own id and is back in the queue without a pause', async () => {
         const ids: string[] = [];
-        const { q, released, logs, pauses } = queue({
+        const state = queue<string>({
+            queueMs: 20 * 60_000,
             allocate: async id => {
                 ids.push(id);
-                if (ids.length === 1) {
+                if (ids.length < 4) {
+                    state.tick(CUT_OFF_MS);
                     throw new Error('error code: 524');
                 }
                 return 'lease';
             }
         });
-        assert.equal(await allocateQueued(q), 'lease');
-        assert.equal(ids.length, 2);
-        assert.equal(pauses.length, 1, 'a fast, repeating cut-off must not spin');
-        assert.notEqual(ids[0], ids[1]);
-        assert.deepEqual(released, [ids[0]]);
-        assert.deepEqual(logs, ['simlock: lease request not served (error code: 524); waiting to ask again']);
+        assert.equal(await allocateQueued(state.q), 'lease');
+        assert.equal(new Set(ids).size, 4, 'each request has an id of its own');
+        assert.deepEqual(state.released, ids.slice(0, 3));
+        assert.deepEqual(state.pauses, []);
+        assert.deepEqual(state.logs, ['simlock: no android device yet (error code: 524); still asking'], 'said once, not every 100 s');
     });
 
-    it('waits out a farm whose daemon is briefly down, then asks again', async () => {
-        let calls = 0;
-        const { q, logs, pauses } = queue({
-            allocate: async () => {
-                calls += 1;
-                if (calls === 1) {
-                    throw new Error('Remote daemon is unavailable while preparing engine mobile for target "ios"');
+    it('pauses before asking again when the farm turned the request away at once', async () => {
+        for (const refusal of ['socket hang up', 'Remote daemon is unavailable', 'refused by simlock: No worker in the fleet can currently serve this request']) {
+            let calls = 0;
+            const { q, pauses } = queue({
+                allocate: async () => {
+                    calls += 1;
+                    if (calls === 1) {
+                        throw new Error(refusal);
+                    }
+                    return 'lease';
                 }
-                return 'lease';
-            }
-        });
-        assert.equal(await allocateQueued(q), 'lease');
-        assert.equal(calls, 2);
-        assert.equal(pauses.length, 1);
-        assert.match(logs[0]!, /^simlock: lease request not served \(Remote daemon is unavailable/);
-    });
-
-    it('waits out a fleet whose only worker is drained, then asks again', async () => {
-        let calls = 0;
-        const { q, pauses } = queue({
-            allocate: async () => {
-                calls += 1;
-                if (calls === 1) {
-                    throw new Error('refused by simlock: No worker in the fleet can currently serve this request');
-                }
-                return 'lease';
-            }
-        });
-        assert.equal(await allocateQueued(q), 'lease');
-        assert.equal(calls, 2);
-        assert.equal(pauses.length, 1);
+            });
+            assert.equal(await allocateQueued(q), 'lease');
+            assert.equal(pauses.length, 1, refusal);
+            assert.ok(pauses[0]! >= 10_000 && pauses[0]! < 15_000);
+        }
     });
 
     it('a cut-off whose release fails still asks again', async () => {
@@ -215,7 +144,7 @@ describe('allocateQueued', () => {
         assert.equal(await allocateQueued(q), 'lease');
     });
 
-    it('fails at once on any error but the cut-off, releasing nothing', async () => {
+    it('fails at once on any other error, releasing nothing', async () => {
         const refused = new Error('refused: simlock leases only plain devices');
         let calls = 0;
         const { q, released } = queue({
@@ -229,36 +158,80 @@ describe('allocateQueued', () => {
         assert.deepEqual(released, []);
     });
 
-    it('a cut-off past the deadline is released and rethrown', async () => {
-        const cutOff = new Error('error code: 524');
-        const state = queue<string>({ allocate: async () => assert.fail('replaced below') });
-        const q: QueuedAllocation<string> = {
-            ...state.q,
+    it('fails closed at the queue deadline, naming the last answer', async () => {
+        const state = queue<string>({
             allocate: async () => {
-                state.tick(61_000);
-                throw cutOff;
+                state.tick(CUT_OFF_MS);
+                throw new Error('error code: 524');
             }
-        };
-        await assert.rejects(allocateQueued(q), cutOff);
+        });
+        await assert.rejects(allocateQueued(state.q), { message: 'simlock: the farm granted no android device within the 1 min queue (error code: 524)' });
         assert.equal(state.released.length, 1);
     });
 
-    it('stops with the abort reason, before asking and while waiting', async () => {
+    it('asks nothing after an abort, and gives back a request it was cancelled in', async () => {
         const aborted = new AbortController();
         aborted.abort(new Error('interrupted'));
         const before = queue({ signal: aborted.signal, allocate: async () => assert.fail('must not ask after an abort') });
         await assert.rejects(allocateQueued(before.q), { message: 'interrupted' });
 
         const during = new AbortController();
+        const asked: string[] = [];
         const waiting = queue({
             signal: during.signal,
-            free: async () => 0,
-            pause,
-            allocate: async () => assert.fail('must not ask a full farm')
+            allocate: async id => {
+                asked.push(id);
+                during.abort(new Error('enough devices'));
+                throw new Error('request canceled');
+            }
         });
-        const run = allocateQueued(waiting.q);
-        setTimeout(() => during.abort(new Error('interrupted while queued')), 20);
-        await assert.rejects(run, { message: 'interrupted while queued' });
+        await assert.rejects(allocateQueued(waiting.q), { message: 'enough devices' });
+        assert.deepEqual(waiting.released, asked, 'the farm may have granted it just before');
+    });
+});
+
+/** A lease per slot, granted after `delays[slot]` ms; undefined waits until it is cancelled. */
+const after = (delays: (number | undefined)[]) => async (slot: number, signal: AbortSignal) => {
+    await pause(delays[slot] ?? 60_000, signal);
+    return `lease-${slot}`;
+};
+
+describe('gather', () => {
+    const running = new AbortController().signal;
+
+    it('answers as soon as every slot has its device', async () => {
+        assert.deepEqual(await gather(3, 60_000, running, after([5, 1, 3])), ['lease-0', 'lease-1', 'lease-2']);
+    });
+
+    it('starts with the devices granted once the wait for the rest ends, and cancels the others', async () => {
+        const cancelled: number[] = [];
+        const lease = after([5, undefined, 1, undefined]);
+        const granted = await gather(4, 40, running, (slot, signal) => {
+            signal.addEventListener('abort', () => cancelled.push(slot));
+            return lease(slot, signal);
+        });
+        assert.deepEqual(granted, ['lease-0', 'lease-2']);
+        assert.deepEqual(cancelled.sort(), [0, 1, 2, 3]);
+    });
+
+    it('waits for the first device however long it takes: only a grant starts the wait for the rest', async () => {
+        assert.deepEqual(await gather(2, 5, running, after([undefined, 60])), ['lease-1']);
+    });
+
+    it('starts without a slot the farm turned down, and fails with its reason when it turned them all down', async () => {
+        const lease = async (slot: number) => {
+            if (slot > 0) {
+                throw new Error(`refused ${slot}`);
+            }
+            return 'lease-0';
+        };
+        assert.deepEqual(await gather(3, 60_000, running, lease), ['lease-0']);
+        await assert.rejects(
+            gather(2, 60_000, running, async slot => {
+                throw new Error(`refused ${slot}`);
+            }),
+            { message: 'refused 0' }
+        );
     });
 });
 

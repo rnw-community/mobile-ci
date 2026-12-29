@@ -1,13 +1,15 @@
 import { randomBytes } from 'node:crypto';
 
 import { assertFarmCompatible, runClients } from './compatibility.ts';
-import { allocateQueued, FARM_DOWN, freeDevices, recordLease, UPLOAD_CUT, type Platform } from './farm.ts';
-import { startBootRelay, type BootRelay, type DeviceMode } from './relay.ts';
+import { allocateQueued, FARM_DOWN, gather, recordLease, UPLOAD_CUT, type Platform } from './farm.ts';
+import { startBootRelay, type BootRelay } from './relay.ts';
 import { configureTransfers, transfer } from './transfers.ts';
 import { acrossTunnel } from './tunnel.ts';
 
 import type { DeviceLease, DeviceProvider, DeviceRequest } from '@e2e-dev/mobile';
 import type { createAgentDeviceClient } from 'agent-device';
+
+export type DeviceMode = 'slim' | 'full';
 
 /** Where the farm answers, what to lease from it, and how the run treats the lease. */
 export interface SimlockOptions {
@@ -49,8 +51,10 @@ export interface SimlockOptions {
      * ends in a 524. Default 3.
      */
     readonly installConcurrency?: number;
-    /** How long a slot may wait for the farm to have a device free before the run fails. Default 20 min. */
+    /** How long a slot may wait in the farm's queue before the run fails. Default 20 min. */
     readonly queueMs?: number;
+    /** With `leaseFirst`: how long a run that has its first device waits for the rest before it starts without them. Default 5 min. */
+    readonly restMs?: number;
     /** simlock tenant the leases are filed under; name your project. Default `mobile-ci-e2e`. */
     readonly tenant?: string;
 }
@@ -68,9 +72,29 @@ interface Scope {
     readonly deviceKey?: string;
 }
 
+interface Leased {
+    readonly id: string;
+    readonly deviceId: string;
+    readonly session: string;
+    readonly scope: Scope;
+    /** Stops renewing the lease. */
+    readonly stop: () => void;
+}
+
 interface Held extends DeviceLease {
     readonly stop: () => void;
     readonly scope: Scope;
+}
+
+/** The part of a run a lease belongs to: what `acquire` and an engine's `prepare` both are told. */
+type Run = Pick<DeviceRequest, 'runId' | 'targetName' | 'projectRoot' | 'signal' | 'log'>;
+
+/** The provider `simlockDevices` returns: a `DeviceProvider` that can lease before the engine asks, for `leaseFirst`. */
+export interface SimlockDevices extends DeviceProvider {
+    /** Leases up to `slots` devices for the run's target and keeps them for `acquire`; answers with how many the farm granted. */
+    gather(run: Run & { readonly slots: number }): Promise<number>;
+    /** Gives back what `gather` leased and no `acquire` took. */
+    giveBackUnused(run: Run): Promise<void>;
 }
 
 /** The wait before an upload the tunnel cut off is sent again, times the attempt: long enough for other uploads to finish. */
@@ -78,6 +102,8 @@ const UPLOAD_BACKOFF_MS = 15_000;
 
 /** A leased device that could not be set up (an app install failed): another device may well succeed. */
 export class DeviceSetupFailed extends Error {}
+
+const runTarget = ({ runId, targetName }: Pick<Run, 'runId' | 'targetName'>): string => `${runId} ${targetName}`;
 
 const positive = (name: string, value: number | undefined, fallback: number): number => {
     if (value === undefined) {
@@ -133,6 +159,7 @@ function validated(options: SimlockOptions) {
         ttlMs: positive('ttlMs', options.ttlMs, 3 * 60_000),
         installConcurrency: whole('installConcurrency', options.installConcurrency, 3),
         queueMs: positive('queueMs', options.queueMs, 20 * 60_000),
+        restMs: positive('restMs', options.restMs, 5 * 60_000),
         tenant: options.tenant || 'mobile-ci-e2e'
     };
 }
@@ -144,7 +171,7 @@ function validated(options: SimlockOptions) {
  * farm. Each slot holds its own short lease, renewed while held, recorded in
  * `.e2e/simlock-leases.json`, and released at the end of the run, when simlock wipes the device.
  */
-export function simlockDevices(options: SimlockOptions): DeviceProvider {
+export function simlockDevices(options: SimlockOptions): SimlockDevices {
     return createProvider(options, async () => (await import('agent-device')).createAgentDeviceClient, UPLOAD_BACKOFF_MS, () =>
         assertFarmCompatible(options.url, options.token, () => runClients())
     );
@@ -159,11 +186,12 @@ export function createProvider(
     loadClient: () => Promise<ClientFactory>,
     uploadBackoffMs = UPLOAD_BACKOFF_MS,
     preflight: () => Promise<string | undefined> = async () => undefined
-): DeviceProvider {
-    const { baseUrl, ttlMs, installConcurrency, queueMs, tenant } = validated(options);
+): SimlockDevices {
+    const { baseUrl, ttlMs, installConcurrency, queueMs, restMs, tenant } = validated(options);
     const { platform, device, token } = options;
     const leaseBackend = `${platform}-instance` as const;
     const held = new Map<string, Held>();
+    const gathered = new Map<string, Leased[]>();
     configureTransfers(options.url, installConcurrency);
     let relay: Promise<BootRelay> | undefined;
     let acquiring = 0;
@@ -173,10 +201,7 @@ export function createProvider(
         (await loadClient())({ daemonBaseUrl, daemonAuthToken: token, session, ...scope });
 
     const startRelay = (): Promise<BootRelay> => {
-        relay ??= startBootRelay(baseUrl, {
-            ...(options.deviceMode === undefined ? {} : { deviceMode: options.deviceMode }),
-            runnerScreenshots: options.iosScreenshotBackend === 'runner'
-        }).catch((cause: unknown) => {
+        relay ??= startBootRelay(baseUrl, { runnerScreenshots: options.iosScreenshotBackend === 'runner' }).catch((cause: unknown) => {
             relay = undefined;
             throw cause;
         });
@@ -192,43 +217,55 @@ export function createProvider(
         }
     };
 
-    const leaseOnce = async (request: DeviceRequest, attempt: number): Promise<DeviceLease> => {
-        const session = `e2e-${request.runId.slice(0, 12)}-${request.slot}${attempt === 0 ? '' : `-r${attempt}`}`;
+    const checkFarm = async (log: Run['log']): Promise<void> => {
+        compatible ??= preflight().then(line => {
+            if (line !== undefined) {
+                log(line);
+            }
+        });
+        await compatible;
+    };
+
+    const lease = async ({ runId, projectRoot, log }: Run, signal: AbortSignal, name: string): Promise<Leased> => {
+        const session = `e2e-${runId.slice(0, 12)}-${name}`;
         const started = Date.now();
-        const base = { tenant, runId: request.runId, leaseBackend, leaseProvider: 'proxy' as const, clientId: randomBytes(8).toString('hex') };
+        const base = { tenant, runId, leaseBackend, leaseProvider: 'proxy' as const, clientId: randomBytes(8).toString('hex') };
         const c = await client(session);
-        // The allocate goes through the relay, which puts the target's deviceMode on the wire (`rewritten`).
-        const allocating = await client(session, undefined, (await startRelay()).baseUrl);
-        const lease = await allocateQueued({
+        const granted = await allocateQueued({
             platform,
             allocate: leaseId =>
-                allocating.leases.allocate({
+                c.leases.allocate({
                     ...base,
                     leaseId,
                     ttlMs,
                     platform,
                     target: 'mobile',
                     device,
+                    signal,
                     ...(options.osVersion === undefined ? {} : { osVersion: options.osVersion }),
-                    ...(options.imageTag === undefined ? {} : { imageTag: options.imageTag })
+                    ...(options.imageTag === undefined ? {} : { imageTag: options.imageTag }),
+                    ...(options.deviceMode === undefined ? {} : { deviceMode: options.deviceMode })
                 }),
             release: leaseId => c.leases.release({ ...base, leaseId }),
-            free: () => freeDevices(options.url, token, platform),
-            log: request.log,
-            signal: request.signal,
+            log,
+            signal,
             queueMs
         });
         const scope: Scope = {
             ...base,
-            leaseId: lease.leaseId,
-            clientId: lease.clientId ?? base.clientId,
-            ...(lease.deviceKey === undefined ? {} : { deviceKey: lease.deviceKey })
+            leaseId: granted.leaseId,
+            clientId: granted.clientId ?? base.clientId,
+            ...(granted.deviceKey === undefined ? {} : { deviceKey: granted.deviceKey })
         };
+        recordLease(projectRoot, granted.leaseId);
         // A simulator by UDID (`ios:mobile:<udid>`), an emulator by adb serial (`android:mobile:<serial>`):
         // the proxy lists every device the token holds, so each command names the leased one.
-        const deviceId = lease.deviceKey?.split(':').pop() || undefined;
-        recordLease(request.projectRoot, lease.leaseId);
-        request.log(`simlock lease ${lease.leaseId} granted in ${Date.now() - started} ms (${device} ${deviceId ?? 'no device id'})`);
+        const deviceId = granted.deviceKey?.split(':').pop();
+        if (!deviceId) {
+            await giveBack({ id: granted.leaseId, scope, stop: () => undefined }, log);
+            throw new Error(`simlock lease ${granted.leaseId} names no device (deviceKey ${String(granted.deviceKey)})`);
+        }
+        log(`simlock lease ${granted.leaseId} granted in ${Date.now() - started} ms (${device} ${deviceId})`);
         let missed = 0;
         const timer = setInterval(
             () => {
@@ -239,9 +276,9 @@ export function createProvider(
                     })
                     .catch((cause: unknown) => {
                         missed += 1;
-                        request.log(
+                        log(
                             missed >= 2
-                                ? `simlock lease ${lease.leaseId} missed ${missed} heartbeats: it may have expired, and failures on its device are infrastructure, not tests (${String(cause)})`
+                                ? `simlock lease ${granted.leaseId} missed ${missed} heartbeats: it may have expired, and failures on its device are infrastructure, not tests (${String(cause)})`
                                 : `simlock heartbeat failed: ${String(cause)}`
                         );
                     });
@@ -249,13 +286,22 @@ export function createProvider(
             Math.max(10_000, Math.floor(ttlMs / 3))
         );
         timer.unref();
+        return { id: granted.leaseId, deviceId, session, scope, stop: () => clearInterval(timer) };
+    };
+
+    /** Ends a lease no run will drive. The engine releases only leases `acquire` returned: this one goes now, not one TTL later. */
+    const giveBack = async ({ id, scope, stop }: Pick<Leased, 'id' | 'scope' | 'stop'>, log: Run['log']): Promise<void> => {
+        stop();
+        const c = await client(`release-${id.slice(0, 8)}`);
+        await c.leases.release(scope).catch((cause: unknown) => log(`simlock: releasing unused lease ${id} failed: ${String(cause)}`));
+    };
+
+    const setUp = async (leased: Leased, request: DeviceRequest): Promise<DeviceLease> => {
+        const { deviceId, scope } = leased;
         try {
-            if (deviceId === undefined) {
-                throw new Error(`simlock lease ${lease.leaseId} names no device (deviceKey ${String(lease.deviceKey)})`);
-            }
             request.signal.throwIfAborted();
             const selection = platform === 'android' ? { serial: deviceId } : { udid: deviceId };
-            const scoped = await client(session, scope);
+            const scoped = await client(leased.session, scope);
             const install = async (appPath: string, app?: string): Promise<void> => {
                 try {
                     // Each attempt takes its own transfer slot, so other uploads run during the backoff.
@@ -293,39 +339,51 @@ export function createProvider(
                 }
             }
             const entry: Held = {
-                id: lease.leaseId,
+                id: leased.id,
                 daemon: { baseUrl: (await startRelay()).baseUrl, authToken: token },
                 client: scope,
                 deviceId,
                 ...(request.appPath === undefined || request.app === undefined ? {} : { installedApp: request.app }),
-                stop: () => clearInterval(timer),
+                stop: leased.stop,
                 scope
             };
             held.set(entry.id, entry);
             return entry;
         } catch (cause) {
-            // The engine releases only leases acquire returned: hand this one back now, not one TTL later.
-            clearInterval(timer);
-            await c.leases.release(scope).catch((cleanup: unknown) => request.log(`simlock release after a failed acquire failed: ${String(cleanup)}`));
+            await giveBack(leased, request.log);
             throw cause;
         }
     };
 
     return {
         name: 'simlock',
+        async gather(run): Promise<number> {
+            await checkFarm(run.log);
+            const devices = await gather(run.slots, restMs, run.signal, (slot, signal) => lease(run, signal, String(slot)));
+            gathered.set(runTarget(run), devices);
+            if (run.signal.aborted) {
+                await this.giveBackUnused(run);
+                run.signal.throwIfAborted();
+            }
+            if (devices.length < run.slots) {
+                run.log(`simlock: leased ${devices.length} of ${run.slots} ${platform} devices; starting with those`);
+            }
+            return devices.length;
+        },
+        async giveBackUnused(run): Promise<void> {
+            const unused = gathered.get(runTarget(run)) ?? [];
+            gathered.delete(runTarget(run));
+            await Promise.all(unused.map(leased => giveBack(leased, run.log)));
+        },
         async acquire(request: DeviceRequest): Promise<DeviceLease> {
             if (request.platform !== platform) {
                 throw new Error(`simlockDevices leases ${platform} devices; the target asked for ${request.platform}`);
             }
-            compatible ??= preflight().then(line => {
-                if (line !== undefined) {
-                    request.log(line);
-                }
-            });
-            await compatible;
+            await checkFarm(request.log);
             acquiring += 1;
             try {
-                return await leaseOnce(request, 0);
+                const ready = gathered.get(runTarget(request))?.shift();
+                return await setUp(ready ?? (await lease(request, request.signal, String(request.slot))), request);
             } catch (cause) {
                 // One bad device must not fail the run: its lease is already released, so lease another,
                 // once. A farm that is down fails every slot at once, and a swap would only add load. A slot cannot
@@ -335,7 +393,7 @@ export function createProvider(
                 }
                 request.signal.throwIfAborted();
                 request.log(`simlock: ${cause.message}; leasing another device`);
-                return await leaseOnce(request, 1);
+                return await setUp(await lease(request, request.signal, `${request.slot}-r1`), request);
             } finally {
                 acquiring -= 1;
                 await closeIdleRelay();

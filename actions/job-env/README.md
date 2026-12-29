@@ -23,7 +23,7 @@ No outputs. The action appends validated entries to `GITHUB_ENV`.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/job-env@v5.4.0 # v5.4.0
+- uses: rnw-community/mobile-ci/actions/job-env@v6.0.0 # v6.0.0
   with:
       job-name: Seed tests
       artifact: test-data
@@ -56,7 +56,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.4.0 # v5.4.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.0.0 # v6.0.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]

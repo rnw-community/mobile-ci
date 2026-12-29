@@ -14,31 +14,17 @@ action does the rest in three modes.
 - **`run`** installs the e2e project (`install-command`) and
   [`@mobile-ci/e2e-simlock`](../e2e-simlock-install/README.md), then runs
   `command` with the suite's environment.
-  - It lowers `workers` to the farm's free devices of the platform (`GET
-    /v1/status`, `capacity.<platform>`, capped by the farm-wide
-    `capacity.global` slots when the farm reports them), split across `targets`;
-    while any device is free, a target's share is at least one, and suites that
-    start together queue for it at the farm. Fewer free
-    devices than half of what an idle farm would give the run (its `limit`,
-    capped the same way, split across `targets`, up to `workers`) would not finish within the job
-    limit, so the run polls every 30 seconds for up to `capacity-wait-minutes`
-    and then fails with an `Infrastructure failure:` error without starting the
-    suite. A status the farm stops answering during that wait counts as busy. A
-    target an idle farm cannot give a whole device still runs one worker.
-  - The suite leases every worker's device when it starts and keeps that pool for
-    the whole run, so a run started with fewer workers never gains more. With at
-    least half its devices but not all of them free, the run keeps polling for
-    up to `full-capacity-wait-minutes` and starts as soon as all are free; when
-    that wait ends, or the farm stops answering during it, it starts with the
-    devices last reported free and says it waited. Both waits stop at the
-    `job-timeout-minutes` deadline.
+  - The suite gets `workers` as asked and queues for its devices itself: see
+    [`leaseFirst`](../../packages/e2e-simlock/README.md#leasefirstengine-farm),
+    which starts it with fewer on a busy farm. A run the farm gives no device
+    fails with an `Infrastructure failure:` error.
   - With `job-timeout-minutes` set to the job's `timeout-minutes`, a suite still
     running 5 minutes before it, counted from `job-started-at` (or the start
     of the step without one), gets
     `SIGINT` (and `SIGKILL` 2 minutes later), so it writes its partial report
     when a test had started, and the run fails with an `Infrastructure failure:` error instead of the job
-    ending `cancelled` with no report and no retry. The wait for a busy farm stops
-    at the same deadline, with the same kind of error. It needs the runner's
+    ending `cancelled` with no report and no retry. The wait for a busy farm
+    counts too. It needs the runner's
     `timeout` command; without one the suite runs with no limit.
   - A run passes only on its `.e2e/report.json`: `status: passed`, at least one
     executed test, none failed, every count a whole number. It clears `.e2e`
@@ -91,17 +77,14 @@ stdin, never on its command line.
 | `app-path` | run | `''` | Absolute path of the `.app` (iOS) or `.apk` (Android). |
 | `app-id` | run | `''` | The app's bundle id or package (`E2E_APP_ID`). |
 | `target` | run | `''` | The target's name (`E2E_TARGET`). |
-| `targets` | run | `'[]'` | JSON array of the call's targets, which split the free devices. |
 | `workers` | validate, run | `'1'` | Devices leased and tests run at once (`E2E_WORKERS`). |
-| `capacity-wait-minutes` | run | `'10'` | How long a run waits for a busy farm to free half the devices an idle farm would give it, before failing as infrastructure. |
-| `full-capacity-wait-minutes` | run | `'5'` | How long a run with at least half its devices free keeps waiting for all of them before it starts with fewer workers; `0` starts at once. |
 | `job-timeout-minutes` | run | `'0'` | The calling job's `timeout-minutes`. The suite is interrupted 5 minutes before it, counted from `job-started-at` (or the start of this step without one), so its partial report is kept and the run fails as infrastructure; `0` sets no limit. |
 | `job-started-at` | run | `''` | Unix time the calling job started, recorded with `date +%s` in its first step; empty counts `job-timeout-minutes` from the start of this step. |
 | `retries` | validate, run | `'1'` | Retries per failed test (`E2E_RETRIES`). |
 | `retry-engine-failures` | run | `'false'` | `true` runs the tests of a suite that failed on engine errors alone once more. |
 | `session` | run | `''` | agent-device session name (`E2E_SESSION`). |
 | `tolerated` | run | `'false'` | `true` when the target tolerates test failures. |
-| `simlock-url` | all | `''` | The simlock gateway or worker. Empty in a run whose suite drives a simulator of the runner itself (`E2E_DEVICE`): it then starts at once with `workers`. |
+| `simlock-url` | all | `''` | The simlock gateway or worker. Empty in a run whose suite drives a simulator of the runner itself (`E2E_DEVICE`). |
 | `simlock-token` | all | `''` | The simlock agent token. |
 
 ## Example
@@ -109,7 +92,7 @@ stdin, never on its command line.
 ```yaml
 - name: Run the e2e suite
   id: run
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.4.0 # v5.4.0
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v6.0.0 # v6.0.0
   with:
       mode: run
       platform: android
@@ -123,7 +106,7 @@ stdin, never on its command line.
       simlock-token: ${{ secrets.SIMLOCK_TOKEN }}
 - name: Release the devices the suite left leased
   if: ${{ always() && steps.run.outcome != 'skipped' }}
-  uses: rnw-community/mobile-ci/actions/e2e-suite@v5.4.0 # v5.4.0
+  uses: rnw-community/mobile-ci/actions/e2e-suite@v6.0.0 # v6.0.0
   with:
       mode: release
       platform: android

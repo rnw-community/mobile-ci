@@ -19,10 +19,10 @@ on the farm require `simlock-token` to lease devices. The warm-up in
 `EXPO_TOKEN` or store signing credentials.
 
 **Released.** Exact `vX.Y.Z` tags are published, plus a floating major tag
-per major (`v5` is current, at `v5.4.0`; `v4` stays frozen at `v4.20.1`, `v3` at `v3.3.2`,
+per major (`v6` is current, at `v6.0.0`; `v5` stays frozen at `v5.4.0`, `v4` at `v4.20.1`, `v3` at `v3.3.2`,
 `v2` at `v2.3.0` and `v1` at `v1.23.1`) that
 moves with the latest release of that major — pin to an exact tag or a full
-commit SHA for reproducibility, or `@v5` to float. See
+commit SHA for reproducibility, or `@v6` to float. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the versioning policy and
 [RELEASE.md](RELEASE.md) for the release procedure.
 
@@ -68,7 +68,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.4.0 # v5.4.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.0.0 # v6.0.0
 ```
 
 A read-only token does **not** mean nothing works. A base that is already
@@ -104,7 +104,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.4.0 # v5.4.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.0.0 # v6.0.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -150,6 +150,24 @@ and checks every input, secret and permission against this commit.
 Every calling job needs a `permissions:` block granting at least what the
 called workflow's jobs request — see the table in
 [docs/examples/README.md](docs/examples/README.md#permissions-at-a-glance).
+
+## What changed in v6.0.0
+
+An e2e suite now waits in the farm's own queue and starts with the devices it gets. Before,
+it polled the farm's free count without a place in that queue, so runs that lease directly
+took each device first, and it held devices while it waited for the rest (#360, #324).
+
+To move a caller to `@v6.0.0`:
+
+1. Delete `e2e-capacity-wait-minutes` and `e2e-full-capacity-wait-minutes` from calls to
+   `ios-e2e.yml` and `android-e2e.yml`, and `targets`, `capacity-wait-minutes` and
+   `full-capacity-wait-minutes` from calls to `e2e-suite`. `queueMs` and `restMs` of
+   `simlockDevices()` replace them, with defaults of 20 and 5 minutes.
+2. Wrap the engine in the e2e config: `leaseFirst(mobile({ …, device: farm }), farm)`. See
+   [`leaseFirst`](packages/e2e-simlock/README.md#leasefirstengine-farm). Without it a run waits
+   for every worker's device before it starts.
+3. Set `e2e-workers` to no more than the farm has devices of that platform. The
+   workflows no longer lower it.
 
 ## What changed in v5.0.0
 
@@ -694,7 +712,7 @@ hardcoded before.
 ```yaml
 jobs:
     e2e:
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.4.0 # v5.4.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.0.0 # v6.0.0
         with:
             targets: >-
                 [{"name":"bare","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":""}]
@@ -748,7 +766,7 @@ jobs:
     cleanup:
         permissions:
             actions: write
-        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v5.4.0 # v5.4.0
+        uses: rnw-community/mobile-ci/.github/workflows/pr-closed-cleanup-reusable.yml@v6.0.0 # v6.0.0
 ```
 
 ## Scope
@@ -797,7 +815,7 @@ With a single Mac, `ios-e2e.yml` needs neither the Linux pool nor the farm: see
 
 **Versioning note:** examples in this README, the per-action/per-workflow docs
 and [docs/examples/](docs/examples/README.md) pin the exact release they were
-checked against (`@v5.4.0 # v5.4.0`). A major tag such as `@v5` floats to the
+checked against (`@v6.0.0 # v6.0.0`). A major tag such as `@v6` floats to the
 latest release of that major and `@main` can change without a deprecation
 window — pin to an exact `vX.Y.Z` tag or a full commit SHA when you need
 reproducibility.

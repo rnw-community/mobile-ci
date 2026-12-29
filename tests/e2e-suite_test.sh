@@ -2,8 +2,7 @@
 # actions/e2e-suite is the e2e job of ios-e2e.yml and android-e2e.yml. It
 # validates the call, decides a run passed on the suite's report and not on its
 # exit code alone (a command that exits 0 without running a test, or a stale
-# report, fails closed), splits the farm's free devices of the run's platform
-# across its targets, and releases the leases a killed run left behind. Every
+# report, fails closed), and releases the leases a killed run left behind. Every
 # case runs for both platforms against the one action.
 set -euo pipefail
 
@@ -11,9 +10,6 @@ set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib/harness.sh"
 
 ACTION="$REPO_ROOT/actions/e2e-suite/action.yml"
-FARM='{"capacity":{"ios":{"limit":12,"used":3,"warm":1},"android":{"limit":2,"used":1,"warm":0}}}'
-WAIT="$(action_input_default "$ACTION" capacity-wait-minutes)"
-FULL_WAIT="$(action_input_default "$ACTION" full-capacity-wait-minutes)"
 JOB_TIMEOUT="$(action_input_default "$ACTION" job-timeout-minutes)"
 FENCE='~~~'
 
@@ -36,15 +32,15 @@ app() {
     fi
 }
 
-# run_suite <platform> <command> [VAR=value ...]: the run step, with a farm that does not answer.
+# run_suite <platform> <command> [VAR=value ...]: the run step, with a curl that records any call it makes.
 run_suite() {
     local platform="$1" command="$2"
     shift 2
     dir="$(new_workspace "$ACTION" 'Run the e2e suite')"
-    stub "$dir" curl 'exit 7'
+    stub "$dir" curl "touch '$dir/curl-called'; exit 7"
     run_step "$dir" E2E_PLATFORM="$platform" E2E_COMMAND="$command" E2E_APP_PATH="$(app "$platform" "$dir")" \
         E2E_APP_ID=com.example.app E2E_TARGET=app E2E_WORKERS=2 E2E_RETRIES=0 E2E_SESSION=s \
-        E2E_CAPACITY_WAIT_MINUTES="$WAIT" E2E_FULL_CAPACITY_WAIT_MINUTES="$FULL_WAIT" E2E_JOB_TIMEOUT_MINUTES="$JOB_TIMEOUT" E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t "$@"
+        E2E_JOB_TIMEOUT_MINUTES="$JOB_TIMEOUT" E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t "$@"
 }
 
 # log_count <pattern>: matching lines of the last run's log; none is a count, not a failure.
@@ -97,7 +93,7 @@ for platform in ios android; do
     mkdir -p "$dir/work/.e2e"
     report passed 5 0 > "$dir/work/.e2e/report.json"
     run_step "$dir" E2E_PLATFORM="$platform" E2E_COMMAND='true' E2E_APP_PATH="$(app "$platform" "$dir")" E2E_APP_ID=a \
-        E2E_TARGET=app E2E_WORKERS=1 E2E_RETRIES=0 E2E_SESSION=s E2E_CAPACITY_WAIT_MINUTES="$WAIT" E2E_FULL_CAPACITY_WAIT_MINUTES="$FULL_WAIT" E2E_JOB_TIMEOUT_MINUTES="$JOB_TIMEOUT" E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t
+        E2E_TARGET=app E2E_WORKERS=1 E2E_RETRIES=0 E2E_SESSION=s E2E_JOB_TIMEOUT_MINUTES="$JOB_TIMEOUT" E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t
     if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")" 'wrote no report' 'error'; then
         pass_case
     fi
@@ -361,238 +357,15 @@ if assert_equals 1 "$STEP_STATUS" 'status' && assert_contains "$(cat "$dir/log")
     pass_case
 fi
 
-# capacity <platform> <workers> <targets>: runs the suite against a farm that reports $FARM,
-# with no wait for full capacity.
-capacity() {
-    dir="$(new_workspace "$ACTION" 'Run the e2e suite')"
-    # shellcheck disable=SC2016 # expanded when the stub runs.
-    stub "$dir" curl 'printf "%s\n" "$*" > "$(dirname "$0")/../curl-args"; cat > "$(dirname "$0")/../curl-stdin"; printf "%s" "$FARM"'
-    run_step "$dir" FARM="$FARM" E2E_PLATFORM="$1" E2E_COMMAND="printf '%s' \"\$E2E_WORKERS\" > workers; $(writes "$(report passed 1 0)")" \
-        E2E_APP_PATH="$(app "$1" "$dir")" E2E_APP_ID=a E2E_TARGET=app E2E_WORKERS="$2" E2E_RETRIES=0 E2E_SESSION=s \
-        E2E_CAPACITY_WAIT_MINUTES="$WAIT" E2E_FULL_CAPACITY_WAIT_MINUTES=0 E2E_JOB_TIMEOUT_MINUTES="$JOB_TIMEOUT" E2E_JOB_STARTED_AT= TEST_TARGETS="$3" SIMLOCK_URL=https://farm.invalid/ SIMLOCK_TOKEN=secret-token
-}
-
-case_start "ios: the farm's free simulators are split across the targets, and the token never reaches argv"
-capacity ios 08 '[{"name":"a"},{"name":"b"}]'
+case_start 'the suite gets the workers as asked, and the step asks the farm nothing: the suite queues for its devices itself'
+run_suite android "printf '%s' \"\$E2E_WORKERS\" > workers; $(writes "$(report passed 1 0)")" E2E_WORKERS=08
 if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 5 free ios devices; running 5 workers instead of 8.' 'notice' \
-    && assert_equals 5 "$(cat "$dir/work/workers")" 'E2E_WORKERS' \
-    && assert_contains "$(cat "$dir/curl-args")" 'https://farm.invalid/v1/status' 'url' \
-    && assert_not_contains "$(cat "$dir/curl-args")" 'secret-token' 'curl argv' \
-    && assert_equals 'Authorization: Bearer secret-token' "$(cat "$dir/curl-stdin")" 'header on stdin'; then
-    pass_case
-fi
-
-case_start "android: the farm's Android capacity, not iOS's, bounds the workers"
-capacity android 2 '[{"name":"a"}]'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 1 free android devices; running 1 workers instead of 2.' 'notice' \
-    && assert_equals 1 "$(cat "$dir/work/workers")" 'E2E_WORKERS'; then
-    pass_case
-fi
-
-case_start "the farm-wide device cap bounds the workers below the platform's free devices"
-FARM='{"capacity":{"ios":{"limit":10,"used":9,"warm":1},"android":{"limit":5,"used":2},"global":{"maxRunning":12,"running":9,"reserved":2,"warm":1}}}' capacity android 4 '[]'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 2 free android devices; running 2 workers instead of 4.' 'notice' \
-    && assert_equals 2 "$(cat "$dir/work/workers")" 'E2E_WORKERS'; then
-    pass_case
-fi
-
-case_start 'workers within capacity are kept'
-capacity ios 2 '[]'
-if assert_equals 2 "$(cat "$dir/work/workers")" 'workers'; then pass_case; fi
-
-# busy <workers> <wait minutes> <farm>...: a farm that reports each <farm> in turn, then the last one again;
-# BUSY_FULL_WAIT sets the wait for full capacity, none by default.
-busy() {
-    local workers="$1" wait="$2"
-    shift 2
-    dir="$(new_workspace "$ACTION" 'Run the e2e suite')"
-    printf '%s\n' "$@" > "$dir/farms"
-    # shellcheck disable=SC2016 # expanded when the stub runs.
-    stub "$dir" curl 'cat > /dev/null; d="$(dirname "$0")/.."; n=$(($(cat "$d/polls" 2>/dev/null || echo 0) + 1)); echo "$n" > "$d/polls"; t=$(wc -l < "$d/farms"); sed -n "$((n < t ? n : t))p" "$d/farms"'
-    # shellcheck disable=SC2016 # expanded when the stub runs.
-    stub "$dir" sleep 'echo "$1" >> "$(dirname "$0")/../sleeps"'
-    mkdir -p "$dir/work/.e2e" && report passed 9 0 > "$dir/work/.e2e/report.json"
-    run_step "$dir" E2E_PLATFORM=ios E2E_COMMAND="printf '%s' \"\$E2E_WORKERS\" > workers; $(writes "$(report passed 1 0)")" \
-        E2E_APP_PATH="$(app ios "$dir")" E2E_APP_ID=a E2E_TARGET=app E2E_WORKERS="$workers" E2E_RETRIES=0 E2E_SESSION=s \
-        E2E_CAPACITY_WAIT_MINUTES="$wait" E2E_FULL_CAPACITY_WAIT_MINUTES="${BUSY_FULL_WAIT:-0}" E2E_JOB_TIMEOUT_MINUTES="${BUSY_JOB_TIMEOUT:-$JOB_TIMEOUT}" E2E_JOB_STARTED_AT="${BUSY_JOB_STARTED_AT:-}" TEST_TARGETS="${BUSY_TARGETS:-[]}" SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t
-}
-
-# capacity_polls: the 30-second capacity polls the last busy run slept; the step's
-# 0.5-second waits for its output also reach the sleep stub, and are not counted.
-capacity_polls() {
-    { grep -x 30 "$dir/sleeps" 2> /dev/null || true; } | wc -l | tr -d ' '
-}
-
-case_start 'a busy farm waits until half the devices an idle farm would give are free'
-busy 10 10 '{"capacity":{"ios":{"limit":4,"used":3}}}' '{"capacity":{"ios":{"limit":4,"used":4}}}' '{"capacity":{"ios":{"limit":4,"used":1}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 3 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals '30 30' "$(head -2 "$dir/sleeps" | tr '\n' ' ' | sed 's/ $//')" 'polls' \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 1 free ios devices; waiting up to 10 minutes for the 2 this run needs.' 'waiting' \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 3 free ios devices; running 3 workers instead of 10.' 'notice'; then
-    pass_case
-fi
-
-case_start 'a farm that stops answering during the wait keeps the run waiting'
-busy 10 10 '{"capacity":{"ios":{"limit":4,"used":4}}}' 'not json' '{"capacity":{"ios":{"limit":4,"used":2}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 2 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 3 "$(cat "$dir/polls")" 'polls'; then
-    pass_case
-fi
-
-case_start 'a farm that stops answering until the wait ends fails as infrastructure'
-busy 3 1 '{"capacity":{"ios":{"limit":2,"used":2}}}' 'not json'
-if assert_equals 1 "$STEP_STATUS" 'status' \
-    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite ran' \
-    && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the farm stopped reporting its free ios capacity while this run waited for 1 devices.' 'error'; then
-    pass_case
-fi
-
-case_start 'more targets than the farm has devices still run one worker each, without waiting'
-BUSY_TARGETS='[{"name":"a"},{"name":"b"},{"name":"c"}]' busy 3 10 '{"capacity":{"ios":{"limit":2,"used":0}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 1 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 0 "$(capacity_polls)" 'capacity polls'; then
-    pass_case
-fi
-
-SIX_TARGETS='[{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"},{"name":"e"},{"name":"f"}]'
-case_start 'fewer free devices than targets start one worker each instead of counting as none (#398)'
-BUSY_TARGETS="$SIX_TARGETS" busy 1 10 '{"capacity":{"ios":{"limit":8,"used":7,"warm":4}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 1 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 0 "$(capacity_polls)" 'capacity polls'; then
-    pass_case
-fi
-
-case_start 'no free device still waits and then fails as infrastructure, however many targets split the farm (#398)'
-BUSY_TARGETS="$SIX_TARGETS" busy 1 1 '{"capacity":{"ios":{"limit":8,"used":8}}}'
-if assert_equals 1 "$STEP_STATUS" 'status' \
-    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite ran' \
-    && assert_equals 2 "$(capacity_polls)" 'capacity polls' \
-    && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the farm still had 0 free ios devices after 1 minutes, fewer than the 1 this run needs' 'error'; then
-    pass_case
-fi
-
-case_start 'a full farm with fewer devices than targets waits too, instead of starting every target (#398)'
-BUSY_TARGETS="$SIX_TARGETS" busy 1 1 '{"capacity":{"ios":{"limit":2,"used":2}}}'
-if assert_equals 1 "$STEP_STATUS" 'status' \
-    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite ran' \
-    && assert_equals 2 "$(capacity_polls)" 'capacity polls'; then
-    pass_case
-fi
-
-case_start 'two targets still get four workers each from eight free devices (#398)'
-BUSY_TARGETS='[{"name":"a"},{"name":"b"}]' busy 4 10 '{"capacity":{"ios":{"limit":8,"used":0}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 4 "$(cat "$dir/work/workers")" 'workers'; then
-    pass_case
-fi
-
-case_start 'a farm that stays busy fails as infrastructure without starting the suite, and clears a stale report'
-busy 3 1 '{"capacity":{"ios":{"limit":2,"used":2}}}'
-if assert_equals 1 "$STEP_STATUS" 'status' \
-    && assert_equals 3 "$(cat "$dir/polls")" 'polls' \
-    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite ran' \
-    && assert_equals no "$([ -e "$dir/work/.e2e" ] && echo yes || echo no)" 'stale report' \
-    && assert_contains "$(cat "$dir/log")" '::error::Infrastructure failure: the farm still had 0 free ios devices after 1 minutes, fewer than the 1 this run needs to finish within the job limit.' 'error'; then
-    pass_case
-fi
-
-case_start 'a farm with every device free keeps the workers and does not wait'
-BUSY_FULL_WAIT="$FULL_WAIT" busy 2 10 '{"capacity":{"ios":{"limit":2,"used":0}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 2 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 0 "$(capacity_polls)" 'polls' \
-    && assert_equals 0 "$(log_count '^::notice::')" 'notices'; then
-    pass_case
-fi
-
-case_start 'a farm with half its devices free waits for all of them, and keeps the workers once they are free'
-BUSY_FULL_WAIT="$FULL_WAIT" busy 2 10 '{"capacity":{"ios":{"limit":2,"used":1}}}' '{"capacity":{"ios":{"limit":2,"used":1}}}' '{"capacity":{"ios":{"limit":2,"used":0}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 2 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 2 "$(capacity_polls)" 'polls' \
-    && assert_contains "$(cat "$dir/log")" "::notice::The farm has 1 free ios devices; waiting up to $FULL_WAIT minutes for all 2 before running fewer workers." 'waiting' \
-    && assert_equals 0 "$(log_count 'workers instead of')" 'downscale'; then
-    pass_case
-fi
-
-case_start "an idle farm with fewer farm-wide slots than the platform's limit runs on them at once"
-BUSY_FULL_WAIT="$FULL_WAIT" busy 10 10 '{"capacity":{"ios":{"limit":12,"used":0},"global":{"maxRunning":8,"running":0,"reserved":0,"warm":0}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 0 "$(capacity_polls)" 'polls' \
-    && assert_equals 8 "$(cat "$dir/work/workers")" 'workers'; then
-    pass_case
-fi
-
-case_start 'a farm that never frees every device runs fewer workers once the full-capacity wait ends'
-BUSY_FULL_WAIT="$FULL_WAIT" busy 2 10 '{"capacity":{"ios":{"limit":2,"used":1}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 1 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals "$((FULL_WAIT * 2))" "$(capacity_polls)" 'polls' \
-    && assert_contains "$(cat "$dir/log")" "::notice::Waited $FULL_WAIT minutes for all 2 free ios devices." 'waited' \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 1 free ios devices; running 1 workers instead of 2.' 'notice'; then
-    pass_case
-fi
-
-case_start 'a full-capacity wait of 0 runs fewer workers at once'
-BUSY_FULL_WAIT=0 busy 2 10 '{"capacity":{"ios":{"limit":2,"used":1}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 1 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 0 "$(capacity_polls)" 'polls' \
-    && assert_equals 0 "$(log_count 'waiting up to\|Waited')" 'wait notices' \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm has 1 free ios devices; running 1 workers instead of 2.' 'notice'; then
-    pass_case
-fi
-
-case_start 'a farm that stops answering during the full-capacity wait runs the devices it last reported'
-BUSY_FULL_WAIT="$FULL_WAIT" busy 2 10 '{"capacity":{"ios":{"limit":2,"used":1}}}' 'not json'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 1 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 2 "$(cat "$dir/polls")" 'polls' \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm stopped reporting its free ios capacity while this run waited for all 2 devices.' 'stopped'; then
-    pass_case
-fi
-
-case_start 'a run near the job time limit does not wait for full capacity'
-BUSY_FULL_WAIT="$FULL_WAIT" BUSY_JOB_TIMEOUT=60 BUSY_JOB_STARTED_AT="$(( $(date +%s) - 3280 ))" busy 2 10 '{"capacity":{"ios":{"limit":2,"used":1}}}'
-if assert_equals 0 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals 1 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_equals 0 "$(capacity_polls)" 'polls'; then
-    pass_case
-fi
-
-case_start 'a malformed full-capacity wait fails before polling the farm'
-BUSY_FULL_WAIT=5m busy 2 10 '{"capacity":{"ios":{"limit":2,"used":1}}}'
-if assert_equals 1 "$STEP_STATUS" 'status' \
-    && assert_equals no "$([ -e "$dir/polls" ] && echo yes || echo no)" 'polled' \
-    && assert_contains "$(cat "$dir/log")" "::error::full-capacity-wait-minutes must be a whole number; got '5m'." 'error'; then
-    pass_case
-fi
-
-case_start 'a farm that does not report capacity leaves the workers as asked'
-run_suite android "printf '%s' \"\$E2E_WORKERS\" > workers; $(writes "$(report passed 1 0)")" E2E_WORKERS=03
-if assert_equals 0 "$STEP_STATUS" 'status' \
-    && assert_equals 3 "$(cat "$dir/work/workers")" 'workers' \
-    && assert_contains "$(cat "$dir/log")" '::notice::The farm did not report its free android capacity; running 3 workers as asked.' 'notice'; then
+    && assert_equals 8 "$(cat "$dir/work/workers")" 'workers' \
+    && assert_equals no "$([ -e "$dir/curl-called" ] && echo yes || echo no)" 'farm asked'; then
     pass_case
 fi
 
 VALIDATE='Validate the e2e call'
-case_start 'a busy farm stops the wait when the job time limit is nearly used up, and fails as infrastructure'
-BUSY_JOB_TIMEOUT=60 BUSY_JOB_STARTED_AT="$(( $(date +%s) - 3280 ))" busy 10 10 '{"capacity":{"ios":{"limit":4,"used":4}}}'
-if assert_equals 1 "$STEP_STATUS" "status ($(cat "$dir/log"))" \
-    && assert_equals no "$([ -e "$dir/sleeps" ] && echo yes || echo no)" 'no 30 s poll past the limit' \
-    && assert_contains "$(cat "$dir/log")" "::error::Infrastructure failure: the farm had 0 free ios devices, fewer than the 2 this run needs, and the job's 60-minute timeout left no time to keep waiting." 'error' \
-    && assert_equals no "$([ -e "$dir/work/workers" ] && echo yes || echo no)" 'suite not started'; then
-    pass_case
-fi
-
 # timed <job-timeout> <timeout-stub-body> <command> [VAR=value ...]: a run whose
 # timeout command is stubbed; the stub records its arguments in timeout-args.
 # EXPIRE in the body moves the step's clock an hour on, as a real expiry would.
@@ -608,7 +381,7 @@ timed() {
     stub "$dir" timeout "printf '%s\n' \"\$*\" > \"$dir/timeout-args\"; shift 5; $body"
     run_step "$dir" E2E_PLATFORM=android E2E_COMMAND="$command" E2E_APP_PATH="$(app android "$dir")" \
         E2E_APP_ID=com.example.app E2E_TARGET=app E2E_WORKERS=2 E2E_RETRIES=0 E2E_SESSION=s \
-        E2E_CAPACITY_WAIT_MINUTES="$WAIT" E2E_FULL_CAPACITY_WAIT_MINUTES="$FULL_WAIT" E2E_JOB_TIMEOUT_MINUTES="$minutes" E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t "$@"
+        E2E_JOB_TIMEOUT_MINUTES="$minutes" E2E_JOB_STARTED_AT= SIMLOCK_URL=https://farm.invalid SIMLOCK_TOKEN=t "$@"
 }
 
 case_start 'a suite still running 5 minutes before the job timeout is interrupted, keeps its report and fails as infrastructure'
@@ -753,7 +526,7 @@ steps = yaml.safe_load(open(os.environ["ACTION"]))["runs"]["steps"]
 env = next(s for s in steps if s["name"] == "Run the e2e suite")["env"]
 print(" ".join(f"{k}={v}" for k, v in sorted(env.items())))')"
 # shellcheck disable=SC2016 # the literal expressions the action must carry.
-if assert_equals 'E2E_APP_ID=${{ inputs.app-id }} E2E_APP_PATH=${{ inputs.app-path }} E2E_CAPACITY_WAIT_MINUTES=${{ inputs.capacity-wait-minutes }} E2E_COMMAND=${{ inputs.command }} E2E_FULL_CAPACITY_WAIT_MINUTES=${{ inputs.full-capacity-wait-minutes }} E2E_JOB_STARTED_AT=${{ inputs.job-started-at }} E2E_JOB_TIMEOUT_MINUTES=${{ inputs.job-timeout-minutes }} E2E_PLATFORM=${{ inputs.platform }} E2E_RETRIES=${{ inputs.retries }} E2E_RETRY_ENGINE_FAILURES=${{ inputs.retry-engine-failures }} E2E_SESSION=${{ inputs.session }} E2E_TARGET=${{ inputs.target }} E2E_TELEMETRY_DISABLED=1 E2E_TOLERATED=${{ inputs.tolerated }} E2E_WORKERS=${{ inputs.workers }} SIMLOCK_TOKEN=${{ inputs.simlock-token }} SIMLOCK_URL=${{ inputs.simlock-url }} TEST_TARGETS=${{ inputs.targets }}' "$contract" 'env'; then
+if assert_equals 'E2E_APP_ID=${{ inputs.app-id }} E2E_APP_PATH=${{ inputs.app-path }} E2E_COMMAND=${{ inputs.command }} E2E_JOB_STARTED_AT=${{ inputs.job-started-at }} E2E_JOB_TIMEOUT_MINUTES=${{ inputs.job-timeout-minutes }} E2E_PLATFORM=${{ inputs.platform }} E2E_RETRIES=${{ inputs.retries }} E2E_RETRY_ENGINE_FAILURES=${{ inputs.retry-engine-failures }} E2E_SESSION=${{ inputs.session }} E2E_TARGET=${{ inputs.target }} E2E_TELEMETRY_DISABLED=1 E2E_TOLERATED=${{ inputs.tolerated }} E2E_WORKERS=${{ inputs.workers }} SIMLOCK_TOKEN=${{ inputs.simlock-token }} SIMLOCK_URL=${{ inputs.simlock-url }}' "$contract" 'env'; then
     pass_case
 fi
 
