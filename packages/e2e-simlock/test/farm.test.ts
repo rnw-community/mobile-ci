@@ -13,7 +13,6 @@ import { allocateQueued, FARM_DOWN, gather, LEASE_ASK_AGAIN, recordLease, UPLOAD
 
 describe('LEASE_ASK_AGAIN', () => {
     it('matches only a lease request worth asking again', () => {
-        assert.ok(LEASE_ASK_AGAIN.test('error code: 524'));
         assert.ok(LEASE_ASK_AGAIN.test('Invalid daemon response: <html>'));
         // A warm emulator that left adb (mobile-ci#333): the farm reclaims it within a minute.
         assert.ok(LEASE_ASK_AGAIN.test('No Android device with serial emulator-5588'));
@@ -41,6 +40,7 @@ describe('FARM_DOWN', () => {
             'No worker connected',
             'refused by simlock: No worker in the fleet can currently serve this request',
             'refused by simlock: The gateway is updating',
+            'refused by simlock: this daemon is updating and takes no new leases',
             'Remote daemon is unavailable',
             'connect ECONNREFUSED',
             'ETIMEDOUT',
@@ -173,7 +173,7 @@ describe('allocateQueued', () => {
         assert.equal(await allocateQueued(q), 'lease');
     });
 
-    it('fails at once on any other error, releasing nothing', async () => {
+    it('fails at once on any other error, and gives back what the farm may have granted', async () => {
         const refused = new Error('refused: simlock leases only plain devices');
         let calls = 0;
         const { q, released } = queue({
@@ -184,7 +184,7 @@ describe('allocateQueued', () => {
         });
         await assert.rejects(allocateQueued(q), refused);
         assert.equal(calls, 1);
-        assert.deepEqual(released, []);
+        assert.equal(released.length, 1);
     });
 
     it('fails closed at the queue deadline, naming the last answer', async () => {

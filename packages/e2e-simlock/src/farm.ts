@@ -12,15 +12,15 @@ export type Platform = 'ios' | 'android';
  * An answer the farm marks `retriable` itself needs no entry here.
  */
 export const LEASE_ASK_AGAIN =
-    /Invalid daemon response|error code: 524|Failed to communicate with daemon|Failed to read daemon response|Daemon request timed out|No Android device with serial/i;
+    /Invalid daemon response|Failed to communicate with daemon|Failed to read daemon response|Daemon request timed out|No Android device with serial/i;
 
 /**
  * Errors that mean the farm, not one device, failed (simlock's gateway and agent-device wording): never worth a device swap.
  * "No worker in the fleet can currently serve" is the gateway's answer while every worker that could serve is drained,
- * as during a farm upgrade, and "The gateway is updating" is its own: a lease request waits both out within the queue deadline.
+ * as during a farm upgrade, and "is updating" is a gateway's or worker's own: a lease request waits both out within the queue deadline.
  */
 export const FARM_DOWN =
-    /not connected to the gateway|no worker connected|no worker in the fleet can currently serve|gateway is (?:updating|stopping)|Remote daemon is unavailable|ECONNREFUSED|ETIMEDOUT|fetch failed|error code: 52\d/i;
+    /not connected to the gateway|no worker connected|no worker in the fleet can currently serve|(?:gateway|daemon) is updating|Remote daemon is unavailable|ECONNREFUSED|ETIMEDOUT|fetch failed|error code: 52\d/i;
 
 /** The tunnel answering an upload in place of the farm (a 524 past its 100 s limit): no install was sent, so the upload can be sent again. */
 export const UPLOAD_CUT = /Invalid upload response: error code: 52\d/i;
@@ -44,8 +44,8 @@ export interface QueuedAllocation<L> {
 
 /**
  * One lease through the farm's own queue. A request waits there while the farm is full, but the public Cloudflare tunnel
- * ends any request open past 100 s in a 524. One that ended that way, or was aborted, is released by its own id (the farm
- * may still have granted it), and the slot asks again at once, so it is out of the queue only for a moment. Only a farm
+ * ends any request open past 100 s in a 524. Whatever ended a request, it is released by its own id (the farm
+ * may still have granted it). One that was cut off asks again at once, so its slot is out of the queue only for a moment. Only a farm
  * that turned the request away without letting it wait gets a pause first. Any other error fails at once; the queue
  * deadline ends whatever the slot is waiting for.
  */
@@ -62,12 +62,12 @@ export async function allocateQueued<L>(queue: QueuedAllocation<L>): Promise<L> 
         try {
             return await queue.allocate(leaseId, signal);
         } catch (cause) {
+            await queue.release(leaseId).catch(() => undefined);
             const message = cause instanceof Error ? cause.message : String(cause);
             const { retriable } = (cause as { details?: { retriable?: unknown } }).details ?? {};
             if (!signal.aborted && retriable !== true && !LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
                 throw cause;
             }
-            await queue.release(leaseId).catch(() => undefined);
             if (!signal.aborted && message !== said) {
                 queue.log(`simlock: no ${queue.platform} device yet (${message}); still asking`);
                 said = message;

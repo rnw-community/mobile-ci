@@ -286,7 +286,8 @@ export function createProvider(
                         );
                     });
             },
-            Math.max(10_000, Math.floor(ttlMs / 3))
+            // simlock never grants less than 5 s.
+            Math.max(5_000, ttlMs) / 3
         );
         timer.unref();
         return { id: granted.leaseId, deviceId, session, scope, stop: () => clearInterval(timer) };

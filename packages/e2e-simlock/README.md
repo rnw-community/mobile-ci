@@ -96,7 +96,7 @@ farm a run asking for 8 holds the ones it got and tests nothing. `leaseFirst` le
 before the engine does and starts it with the devices the farm granted: at once when
 that is all of them, else `restMs` after the first one, cancelling the other requests.
 The run keeps that many workers to its end. It fails only when no device came within
-`queueMs`. Ask for no more workers than the farm has devices, or every run waits
+`queueMs`. Ask for no more workers than the farm runs at once, or every run waits
 `restMs` for devices that cannot come.
 
 `farm` is the same provider the engine got as its `device`. Without `leaseFirst` a run

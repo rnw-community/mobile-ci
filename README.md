@@ -162,13 +162,14 @@ To move a caller to `@v6.0.0` (one that uses `simulator-device` has nothing to d
 1. Delete `e2e-capacity-wait-minutes` and `e2e-full-capacity-wait-minutes` from calls to
    `ios-e2e.yml` and `android-e2e.yml`, and `targets`, `capacity-wait-minutes` and
    `full-capacity-wait-minutes` from calls to `e2e-suite`. `queueMs` and `restMs` of
-   `simlockDevices()` replace them, with defaults of 20 and 5 minutes.
+   `simlockDevices()` replace them, with defaults of 20 and 5 minutes. Both must be positive:
+   `0` no longer means "start at once".
 2. Wrap the engine in the e2e config: `leaseFirst(mobile({ …, device: farm }), farm)`. See
    [`leaseFirst`](packages/e2e-simlock/README.md#leasefirstengine-farm). Without it a run waits
    for every worker's device before it starts.
-3. Keep `e2e-workers` times the targets that run at once within the farm's devices of that
-   platform: the workflows no longer lower it or split the farm between targets. A shared
-   `e2e-concurrency-group` runs the targets one at a time.
+3. Keep `e2e-workers` times the targets that run at once within what the farm runs at once,
+   of that platform and in total: the workflows no longer lower it or split the farm between
+   targets. A shared `e2e-concurrency-group` runs the targets one at a time.
 
 ## What changed in v5.0.0
 

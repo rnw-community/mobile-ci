@@ -61,7 +61,7 @@ needing one is reported as a failure too — a skipped build is not a build.
 | `e2e-node-version`              | no       | `^24.8.0`                                          | Node.js version the e2e job runs the e2e project with, independent of `node-version` (which builds the app). tester-army e2e needs 22.22.3+ on Node 22, or 24.8+. |
 | `e2e-install-command`           | no       | `npm ci --no-audit --no-fund`                      | Installs the e2e project's dependencies, in `e2e-dir`. |
 | `e2e-command`                   | no       | `npx e2e run --target ios`                         | Runs the suite, in `e2e-dir`. Gets the [environment contract](#e2e-suite-on-simlock); must write its report under `e2e-dir/.e2e`. |
-| `e2e-workers`                   | no       | `1`                                                | Devices leased and tests run at once per target (`E2E_WORKERS`). With `leaseFirst` in the e2e config, a busy farm gives the run fewer. Workers times the targets that run at once must not exceed the farm's devices of this platform; [`e2e-concurrency-group`](#inputs) runs the targets one at a time. |
+| `e2e-workers`                   | no       | `1`                                                | Devices leased and tests run at once per target (`E2E_WORKERS`). With `leaseFirst` in the e2e config, a busy farm gives the run fewer. Workers times the targets that run at once must not exceed what the farm runs at once, of this platform and in total; [`e2e-concurrency-group`](#inputs) runs the targets one at a time. |
 | `e2e-retries`                   | no       | `1`                                                | Retries per failed test inside the run (`E2E_RETRIES`). |
 | `e2e-retry-engine-failures` | no | `false` | Run the tests of a suite that failed on engine or farm errors alone once more in the same job (`--last-failed` appended to `e2e-command`). A failed assertion never starts it. |
 | `e2e-env-job` | no | `''` | Exact display name of a job in this run to wait for just before the suite. Set together with `e2e-env-artifact`. See [caller example](../../actions/job-env/README.md). |
@@ -292,9 +292,10 @@ A repository that copied a simlock provider into its e2e project (budgie's
 1. Delete the copied `provider.ts`, `relay.ts`, `exec.ts` and `e2e-drop/`, and the
    generic step helpers your suite copied (`byId`, `tapUntil`, `done`, centring
    scrolls).
-2. Import `simlockDevices` from `@mobile-ci/e2e-simlock`, the steps from
-   `@mobile-ci/e2e-simlock/steps` and the fixture helpers from
-   `@mobile-ci/e2e-simlock/exec`, and pass `platform` and your own `tenant`.
+2. Import `leaseFirst` and `simlockDevices` from `@mobile-ci/e2e-simlock`, the
+   steps from `@mobile-ci/e2e-simlock/steps` and the fixture helpers from
+   `@mobile-ci/e2e-simlock/exec`. Wrap the engine as shown above, and pass
+   `platform` and your own `tenant`.
 3. Pin every mobile-ci workflow call to the same tag: the
    workflow installs the package from that tag.
 4. A job of your own that typechecks or runs the e2e project outside these
