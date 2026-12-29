@@ -491,6 +491,14 @@ describe('leaseFirst', () => {
         }
     });
 
+    it('takes any positive time, also one Node timers refuse or fire at once', async () => {
+        for (const ms of [4.35 * 60_000, Number.MAX_SAFE_INTEGER]) {
+            const farm = fakeFarm(['android:mobile:e-1', 'android:mobile:e-2']);
+            const provider = createProvider({ ...android, queueMs: ms, restMs: ms }, farm.load);
+            assert.equal(await provider.withDevices(info(2).info, async slots => slots), 2);
+        }
+    });
+
     it('says why a slot got no device when the run starts without it', async () => {
         const farm = fakeFarm(['android:mobile:e-1', undefined]);
         const provider = createProvider(android, farm.load);

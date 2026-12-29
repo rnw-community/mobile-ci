@@ -97,7 +97,9 @@ before the engine does and starts it with the devices the farm granted: at once 
 that is all of them, else `restMs` after the first one, cancelling the other requests.
 The run keeps that many workers to its end. It fails only when no device came within
 `queueMs`. Ask for no more workers than the farm runs at once, or every run waits
-`restMs` for devices that cannot come.
+`restMs` for devices that cannot come. One `e2e` command that selects several targets
+leases for all of them before the first test, so the farm must have room for their
+workers together; otherwise run one target per command.
 
 `farm` is the same provider the engine got as its `device`. Without `leaseFirst` a run
 waits up to `queueMs` for every slot's device. `mobileTools()` takes the `mobile()`

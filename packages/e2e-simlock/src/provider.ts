@@ -104,6 +104,7 @@ export class DeviceSetupFailed extends Error {}
 
 const runTarget = ({ runId, targetName }: Pick<Run, 'runId' | 'targetName'>): string => `${runId} ${targetName}`;
 
+/** A time option in milliseconds, brought into the range of Node's timers: they refuse fractions, and past 2^31 - 1 fire at once. */
 const positive = (name: string, value: number | undefined, fallback: number): number => {
     if (value === undefined) {
         return fallback;
@@ -111,7 +112,7 @@ const positive = (name: string, value: number | undefined, fallback: number): nu
     if (!Number.isFinite(value) || value <= 0) {
         throw new Error(`simlockDevices: ${name} must be a positive number; got ${String(value)}`);
     }
-    return value;
+    return Math.min(Math.ceil(value), 2 ** 31 - 1);
 };
 
 const whole = (name: string, value: number | undefined, fallback: number): number => {
@@ -196,8 +197,8 @@ export function createProvider(
     let acquiring = 0;
     let compatible: Promise<void> | undefined;
 
-    const client = async (session: string, scope?: Scope, daemonBaseUrl = baseUrl): Promise<Client> =>
-        (await loadClient())({ daemonBaseUrl, daemonAuthToken: token, session, ...scope });
+    const client = async (session: string, scope?: Scope): Promise<Client> =>
+        (await loadClient())({ daemonBaseUrl: baseUrl, daemonAuthToken: token, session, ...scope });
 
     const startRelay = (): Promise<BootRelay> => {
         relay ??= startBootRelay(baseUrl, { runnerScreenshots: options.iosScreenshotBackend === 'runner' }).catch((cause: unknown) => {
