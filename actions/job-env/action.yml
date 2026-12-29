@@ -1,0 +1,77 @@
+name: Job environment
+description: Wait for a job of this run and export its test data.
+inputs:
+    job-name:
+        description: Exact job display name.
+        required: true
+    artifact:
+        description: Artifact containing one KEY=VALUE file.
+        required: true
+    timeout-minutes:
+        description: How long to wait for the job.
+        required: true
+    github-token:
+        description: Token with actions read access.
+        required: true
+runs:
+    using: composite
+    steps:
+        - name: Wait for the job
+          id: wait
+          shell: bash
+          env:
+              JOB_NAME: ${{ inputs.job-name }}
+              TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+              GH_TOKEN: ${{ inputs.github-token }}
+          run: |
+              set -euo pipefail
+              url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100"
+              jobs=$(mktemp "$RUNNER_TEMP/job-env-jobs.XXXXXX")
+              deadline=$((SECONDS + TIMEOUT_MINUTES * 60))
+              while true; do
+                  page=1
+                  while true; do
+                      if ! printf 'Authorization: Bearer %s\n' "$GH_TOKEN" \
+                          | curl -fsS --max-time 30 --retry 7 --retry-max-time 120 --retry-all-errors -o "$jobs" -H @- "$url&page=$page"; then
+                          echo "::error::Infrastructure failure: could not list the jobs of this run (github-token needs actions: read and a free rate limit)."
+                          exit 1
+                      fi
+                      result=$(jq -r --arg name "$JOB_NAME" '.jobs[] | select(.name == $name and .status == "completed") | "\(.conclusion) \(.html_url)"' "$jobs")
+                      if [ -n "$result" ] || ! jq -e '.jobs | length == 100' "$jobs" > /dev/null; then break; fi
+                      page=$((page + 1))
+                  done
+                  case "$result" in
+                      "success "*) break ;;
+                      "") ;;
+                      *) echo "::error::Required jobs did not succeed: job $JOB_NAME finished with $result"; exit 1 ;;
+                  esac
+                  if [ "$SECONDS" -ge "$deadline" ]; then
+                      echo "::error::Timed out after $TIMEOUT_MINUTES minutes waiting for job $JOB_NAME"
+                      exit 1
+                  fi
+                  sleep 30
+              done
+              directory=$(mktemp -d "$RUNNER_TEMP/job-env.XXXXXX")
+              echo "directory=$directory" >> "$GITHUB_OUTPUT"
+        - name: Download the job artifact from GitHub
+          uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+          with:
+              name: ${{ inputs.artifact }}
+              path: ${{ steps.wait.outputs.directory }}
+              github-token: ${{ inputs.github-token }}
+        - name: Export the test data
+          shell: bash
+          env:
+              DIRECTORY: ${{ steps.wait.outputs.directory }}
+          run: |
+              set -euo pipefail
+              file=$(find "$DIRECTORY" -type f)
+              if [ ! -s "$file" ]; then
+                  echo "::error::Expected exactly one nonempty file in the job artifact"
+                  exit 1
+              fi
+              if grep -Evq '^[A-Za-z_][A-Za-z0-9_]*=' "$file"; then
+                  echo "::error::Expected only KEY=VALUE lines in the job artifact"
+                  exit 1
+              fi
+              { cat "$file"; echo; } >> "$GITHUB_ENV"

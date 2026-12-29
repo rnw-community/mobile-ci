@@ -26,6 +26,17 @@ def step(job_name, name):
 def pinned(uses, action):
     """A self-reference to `action` pinned to a release tag (the tag itself moves with every release)."""
     return re.fullmatch(rf'rnw-community/mobile-ci/actions/{re.escape(action)}@v\d+\.\d+\.\d+', uses or '') is not None
+def data_step(job_id, source, following):
+    data = step(job_id, 'Load the test data')
+    steps = job(job_id)['steps']
+    index = steps.index(data)
+    expected = {key: '${{ ' + source + '.e2e-env-' + field + ' }}'
+                for key, field in [('job-name', 'job'), ('artifact', 'artifact'), ('timeout-minutes', 'timeout-minutes')]}
+    expected['github-token'] = '${{ github.token }}'
+    return not (pinned(data['uses'], 'job-env') and data['with'] == expected
+                and data['if'].endswith(source + ".e2e-env-job != ''")
+                and steps[index + 1] == step(job_id, following)
+                and index < steps.index(step(job_id, 'Apply e2e-secrets-env')))
 problems = eval(os.environ['EXPR'])
 if problems:
     print(problems)
@@ -55,6 +66,10 @@ for platform in ios android; do
     case_start "$platform-e2e: the e2e job runs the suite and releases its leases on every exit path"
     # shellcheck disable=SC2016
     if out="$(check "$workflow" "[p for p in [
+        data_step('e2e', 'inputs', 'after-wait') and 'test data',
+        job('e2e')['permissions'].get('actions') != 'read' and 'actions read',
+        step('detect', 'Validate the test data inputs')['if'] != \"(inputs.e2e-env-job == '') != (inputs.e2e-env-artifact == '')\" and 'pair',
+        step('detect', 'plan-suite')['env']['WAIT_TIMEOUT'] != \"\${{ inputs.e2e-env-job != '' && inputs.e2e-env-timeout-minutes || 0 }}\" and 'wait budget',
         not pinned(step('e2e', 'run').get('uses'), 'e2e-suite') and 'run uses',
         {k: v for k, v in step('e2e', 'run')['with'].items() if k in ('mode', 'platform')} != {'mode': 'run', 'platform': '$platform'} and 'run mode',
         not step('e2e', 'run')['with']['app-path'].endswith('-\${{ matrix.name }}/$app') and step('e2e', 'run')['with']['app-path'],
@@ -62,8 +77,9 @@ for platform in ios android; do
         step('e2e', 'run')['with']['tolerated'] != '\${{ matrix.tolerateTestFailures }}' and 'quarantine',
         step('e2e', 'run')['with']['capacity-wait-minutes'] != '\${{ inputs.e2e-capacity-wait-minutes }}' and 'capacity wait',
         step('e2e', 'run')['with']['full-capacity-wait-minutes'] != '\${{ inputs.e2e-full-capacity-wait-minutes }}' and 'full capacity wait',
-        step('e2e', 'run')['with']['job-timeout-minutes'] != job('e2e')['timeout-minutes'] and 'timeout',
-        step('e2e', 'run')['with']['job-started-at'] != '\${{ steps.job-start.outputs.epoch }}' and 'job start',
+        step('e2e', 'run')['with']['job-timeout-minutes'] != '\${{ inputs.e2e-timeout-minutes }}' and 'timeout',
+        job('e2e')['timeout-minutes'] != '\${{ fromJSON(needs.detect.outputs.e2e-job-minutes) }}' and 'job budget',
+        step('e2e', 'run')['with']['job-started-at'] != '\${{ steps.after-wait.outputs.epoch || steps.job-start.outputs.epoch }}' and 'job start',
         step('e2e', 'run')['with']['simlock-token'] != '\${{ secrets.simlock-token }}' and 'run token',
         step('e2e', 'Release the devices the suite left leased')['if'] != \"\${{ always() && steps.run.outcome != 'skipped' }}\" and 'release if',
         step('e2e', 'Release the devices the suite left leased')['with'].get('mode') != 'release' and 'release mode',
@@ -101,14 +117,24 @@ for platform in ios android; do
 
     case_start "$platform-e2e: the plan job may take the repack's and the suite's minutes, and only the repack's when the suite is not in it"
     resolved=''
-    for call in 'false auto auto' 'true native native' 'true native auto' 'true repack repack'; do
-        read -r requested first second <<< "$call"
+    for call in 'false auto auto 15' 'true native native 0' 'true native auto 0' 'true repack repack 15'; do
+        read -r requested first second wait_minutes <<< "$call"
         dir="$(new_workflow_workspace "$workflow" detect 'Resolve whether the plan job runs the suite')"
-        run_step "$dir" REQUESTED="$requested" REPACK_TIMEOUT=30 E2E_TIMEOUT=60 \
+        run_step "$dir" REQUESTED="$requested" REPACK_TIMEOUT=30 E2E_TIMEOUT=60 WAIT_TIMEOUT="$wait_minutes" \
             TARGETS="[{\"buildStrategy\":\"$first\"},{\"buildStrategy\":\"$second\"}]"
-        resolved="$resolved$(step_output "$dir" enabled) $(step_output "$dir" minutes) "
+        resolved="$resolved$(step_output "$dir" enabled) $(step_output "$dir" minutes) $(step_output "$dir" e2e-minutes) "
     done
-    assert_equals 'false 30 false 30 true 90 true 90 ' "$resolved" 'enabled and minutes' && pass_case
+    assert_equals 'false 30 75 false 30 60 true 90 60 true 105 75 ' "$resolved" 'enabled and minutes' && pass_case
+
+    case_start "$platform-e2e: the suite's budget starts after the wait, but leaves the job its last minutes"
+    epochs=''
+    for started in 100 9999999999; do
+        dir="$(new_workflow_workspace "$workflow" e2e 'Start the suite budget after the wait')"
+        stub "$dir" date 'echo 5000'
+        run_step "$dir" JOB_STARTED_AT="$started" WAIT_TIMEOUT=60
+        epochs="$epochs$(step_output "$dir" epoch) "
+    done
+    assert_equals '3700 5000 ' "$epochs" 'epoch' && pass_case
 
     case_start "$platform-e2e: the plan job runs the same suite as the e2e job"
     # shellcheck disable=SC2016
@@ -128,7 +154,8 @@ done
 case_start 'expo-base-plan: the suite runs after the repack, only on a published base, within its own timeout, and releases its leases on every exit path'
 # shellcheck disable=SC2016
 if out="$(check "$REPO_ROOT/.github/workflows/expo-base-plan.yml" "(lambda names, suite: [p for p in [
-    [s for s in ('Unpack app', 'Setup Node for the e2e suite', 'Apply e2e-secrets-env', 'suite-start', 'e2e')
+    data_step('plan', 'fromJSON(inputs.e2e-cache-inputs)', 'Apply e2e-secrets-env') and 'test data',
+    [s for s in ('Unpack app', 'Setup Node for the e2e suite', 'Load the test data', 'Apply e2e-secrets-env', 'suite-start', 'e2e')
         if not step('plan', s)['if'].startswith(\"inputs.e2e-artifact-prefix != '' && steps.repack.outcome == 'success'\")],
     names != sorted(names) and names,
     not pinned(suite.get('uses'), 'e2e-suite') and 'uses',

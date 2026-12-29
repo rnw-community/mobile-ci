@@ -117,7 +117,7 @@ over `affected: false`.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/turbo-affected@v5.3.0 # v5.3.0
+- uses: rnw-community/mobile-ci/actions/turbo-affected@v5.4.0 # v5.4.0
   id: affected
   with:
       checkout: true

@@ -211,6 +211,18 @@ on:
                 type: boolean
                 required: false
                 default: false
+            e2e-env-job:
+                description: Exact name of the job that prepares test data in this run.
+                type: string
+                default: ''
+            e2e-env-artifact:
+                description: Artifact from e2e-env-job containing one KEY=VALUE file.
+                type: string
+                default: ''
+            e2e-env-timeout-minutes:
+                description: Minutes to wait for e2e-env-job before the suite, added to the timeout of the job that runs it.
+                type: number
+                default: 60
             e2e-timeout-minutes:
                 description: >-
                     Timeout of the e2e job. The suite is interrupted 5 minutes before it, so
@@ -544,18 +556,25 @@ jobs:
             targets: ${{ steps.targets.outputs.targets }}
             artifact-scope: ${{ steps.targets.outputs.artifact-scope }}
             e2e-in-plan: ${{ steps.plan-suite.outputs.enabled }}
+            e2e-job-minutes: ${{ steps.plan-suite.outputs.e2e-minutes }}
             plan-timeout-minutes: ${{ steps.plan-suite.outputs.minutes }}
             android-abis: ${{ steps.android-abis.outputs.abis }}
             android-abi-key: ${{ steps.android-abis.outputs.key-segment }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.4.0 # v5.4.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
+            - name: Validate the test data inputs
+              if: (inputs.e2e-env-job == '') != (inputs.e2e-env-artifact == '')
+              shell: bash
+              run: |
+                  echo "::error::Set e2e-env-job and e2e-env-artifact together"
+                  exit 1
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.3.0 # v5.3.0
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v5.4.0 # v5.4.0
               id: affected
               with:
                   turbo-version: ${{ inputs.turbo-version }}
@@ -653,7 +672,7 @@ jobs:
                   } >> "$GITHUB_OUTPUT"
 
             - name: Validate the e2e call
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.4.0 # v5.4.0
               with:
                   mode: validate
                   platform: android
@@ -756,10 +775,13 @@ jobs:
                   TARGETS: ${{ steps.targets.outputs.targets }}
                   REPACK_TIMEOUT: ${{ inputs.repack-timeout-minutes }}
                   E2E_TIMEOUT: ${{ inputs.e2e-timeout-minutes }}
+                  WAIT_TIMEOUT: ${{ inputs.e2e-env-job != '' && inputs.e2e-env-timeout-minutes || 0 }}
               run: |
                   enabled=$(jq --argjson requested "$REQUESTED" '$requested and any(.[]; .buildStrategy != "native")' <<< "$TARGETS")
+                  e2e_minutes=$((E2E_TIMEOUT + WAIT_TIMEOUT))
+                  echo "e2e-minutes=$e2e_minutes" >> "$GITHUB_OUTPUT"
                   minutes=$REPACK_TIMEOUT
-                  if [ "$enabled" = true ]; then minutes=$((REPACK_TIMEOUT + E2E_TIMEOUT)); fi
+                  if [ "$enabled" = true ]; then minutes=$((REPACK_TIMEOUT + e2e_minutes)); fi
                   echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
                   echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
 
@@ -772,7 +794,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.3.0 # v5.3.0
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v5.4.0 # v5.4.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -842,7 +864,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.4.0 # v5.4.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -883,7 +905,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.4.0 # v5.4.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -1013,13 +1035,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v5.4.0 # v5.4.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/install-cache@v5.4.0 # v5.4.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -1065,7 +1087,7 @@ jobs:
 
             - name: build-android-app
               id: build
-              uses: rnw-community/mobile-ci/actions/build-android-app@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/build-android-app@v5.4.0 # v5.4.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   cmdline-tools-version: ${{ inputs.cmdline-tools-version }}
@@ -1088,7 +1110,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native'
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v5.4.0 # v5.4.0
               with:
                   mode: publish
                   platform: android
@@ -1118,10 +1140,13 @@ jobs:
 
     e2e:
         name: E2E suite
+        permissions:
+            contents: read
+            actions: read
         needs: [detect, plan, build]
         if: ${{ !cancelled() && needs.detect.outputs.affected == 'true' && needs.plan.result == 'success' && needs.plan.outputs.test-targets != '[]' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
         runs-on: ${{ fromJSON(inputs.e2e-runner-labels != '' && inputs.e2e-runner-labels || inputs.repack-runner-labels) }}
-        timeout-minutes: ${{ inputs.e2e-timeout-minutes }}
+        timeout-minutes: ${{ fromJSON(needs.detect.outputs.e2e-job-minutes) }}
         concurrency:
             group: ${{ inputs.e2e-concurrency-group || format('e2e-android-{0}-{1}{2}-{3}', github.run_id, github.run_attempt, needs.detect.outputs.artifact-scope, matrix.name) }}
             queue: max
@@ -1133,7 +1158,7 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.test-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.4.0 # v5.4.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Record when the job started
@@ -1151,14 +1176,33 @@ jobs:
               with:
                   name: android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
                   path: .ci-artifacts/android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
+            - name: Load the test data
+              if: inputs.e2e-env-job != ''
+              uses: rnw-community/mobile-ci/actions/job-env@v5.4.0 # v5.4.0
+              with:
+                  job-name: ${{ inputs.e2e-env-job }}
+                  artifact: ${{ inputs.e2e-env-artifact }}
+                  timeout-minutes: ${{ inputs.e2e-env-timeout-minutes }}
+                  github-token: ${{ github.token }}
+            - name: Start the suite budget after the wait
+              id: after-wait
+              if: inputs.e2e-env-job != ''
+              shell: bash
+              env:
+                  JOB_STARTED_AT: ${{ steps.job-start.outputs.epoch }}
+                  WAIT_TIMEOUT: ${{ inputs.e2e-env-timeout-minutes }}
+              run: |
+                  now=$(date +%s)
+                  latest=$((JOB_STARTED_AT + WAIT_TIMEOUT * 60))
+                  echo "epoch=$((now < latest ? now : latest))" >> "$GITHUB_OUTPUT"
             - name: Apply e2e-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v5.4.0 # v5.4.0
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
             - name: Run the e2e suite
               id: run
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.4.0 # v5.4.0
               with:
                   mode: run
                   platform: android
@@ -1175,14 +1219,14 @@ jobs:
                   capacity-wait-minutes: ${{ inputs.e2e-capacity-wait-minutes }}
                   full-capacity-wait-minutes: ${{ inputs.e2e-full-capacity-wait-minutes }}
                   job-timeout-minutes: ${{ inputs.e2e-timeout-minutes }}
-                  job-started-at: ${{ steps.job-start.outputs.epoch }}
+                  job-started-at: ${{ steps.after-wait.outputs.epoch || steps.job-start.outputs.epoch }}
                   session: e2e-android-${{ github.run_id }}-${{ github.run_attempt }}${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
                   tolerated: ${{ matrix.tolerateTestFailures }}
                   simlock-url: ${{ inputs.simlock-url }}
                   simlock-token: ${{ secrets.simlock-token }}
             - name: Release the devices the suite left leased
               if: ${{ always() && steps.run.outcome != 'skipped' }}
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v5.4.0 # v5.4.0
               with:
                   mode: release
                   platform: android
@@ -1212,12 +1256,12 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.cache-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.4.0 # v5.4.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Save the successful test contract
               continue-on-error: true
-              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.3.0 # v5.3.0
+              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v5.4.0 # v5.4.0
               with:
                   mode: publish
                   platform: android
