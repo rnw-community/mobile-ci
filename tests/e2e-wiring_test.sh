@@ -136,7 +136,7 @@ for platform in ios android; do
     case_start "$platform-e2e: the plan job runs the same suite as the e2e job"
     # shellcheck disable=SC2016
     if out="$(PLAN="$REPO_ROOT/.github/workflows/expo-base-plan.yml" check "$workflow" "(lambda plan, suite: [(k, plan.get(k), suite.get(k)) for k in sorted(plan.keys() | suite.keys())
-        if k not in ('platform', 'app-path', 'session', 'targets', 'job-started-at')
+        if k not in ('platform', 'app-path', 'session', 'job-started-at')
         and str(plan.get(k)).replace('fromJSON(inputs.e2e-cache-inputs).', 'inputs.') != str(suite.get(k))])(
         next(s for s in yaml.safe_load(open(os.environ['PLAN']))['jobs']['plan']['steps'] if s.get('id') == 'e2e')['with'], step('e2e', 'run')['with'])")"; then pass_case; else fail_case "$out"; fi
 

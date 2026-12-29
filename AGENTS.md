@@ -390,4 +390,5 @@ Add the warm-up ([docs/examples/public-expo-app/warm-up.yml](docs/examples/publi
 with the same `fingerprint-config` / `fingerprint-env`, or every pull request
 whose native key moved compiles natively.
 
-Moving from v4: see [What changed in v5.0.0](README.md#what-changed-in-v500).
+Moving from v5: see [What changed in v6.0.0](README.md#what-changed-in-v600); from v4, first
+[What changed in v5.0.0](README.md#what-changed-in-v500).

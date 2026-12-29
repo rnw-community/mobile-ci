@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+
+import { createAgentDeviceClient } from 'agent-device';
 
 import { allocateQueued, FARM_DOWN, gather, LEASE_ASK_AGAIN, pause, recordLease, UPLOAD_CUT, type QueuedAllocation } from '../src/farm.ts';
 
@@ -10,15 +14,28 @@ describe('LEASE_ASK_AGAIN', () => {
     it('matches only a lease request worth asking again', () => {
         assert.ok(LEASE_ASK_AGAIN.test('error code: 524'));
         assert.ok(LEASE_ASK_AGAIN.test('Invalid daemon response: <html>'));
-        // The tunnel dropping the blocked request itself (suuudokuuu#791).
-        assert.ok(LEASE_ASK_AGAIN.test('socket hang up'));
-        assert.ok(LEASE_ASK_AGAIN.test('other side closed'));
         // A warm emulator that left adb (mobile-ci#333): the farm reclaims it within a minute.
         assert.ok(LEASE_ASK_AGAIN.test('No Android device with serial emulator-5588'));
         // The gateway's own limit on a queued request, which a runner on its LAN reaches.
         assert.ok(LEASE_ASK_AGAIN.test('timed out waiting for a device; nothing was leased'));
         for (const other of ['error code: 502', 'error code: 522', 'LEASE_NOT_FOUND', 'fetch failed', 'refused: name --platform ios or android']) {
             assert.ok(!LEASE_ASK_AGAIN.test(other), other);
+        }
+    });
+
+    it('knows how the real client reports a request that the tunnel ended or dropped', async () => {
+        const endings: ((response: ServerResponse) => void)[] = [
+            response => response.writeHead(524).end('error code: 524'),
+            response => response.socket?.destroy(),
+            response => response.writeHead(200, { 'content-length': '9' }).write('{', () => response.socket?.destroy())
+        ];
+        for (const end of endings) {
+            const farm = createServer((request, response) => (request.method === 'GET' ? void response.end('{"ok":true,"rpcProtocolVersion":3}') : end(response)));
+            await new Promise<void>(resolve => farm.listen(0, '127.0.0.1', resolve));
+            const client = createAgentDeviceClient({ daemonBaseUrl: `http://127.0.0.1:${(farm.address() as AddressInfo).port}`, daemonAuthToken: 'tok', session: 's' });
+            await assert.rejects(client.leases.allocate({ tenant: 't', runId: 'r', leaseId: 'a'.repeat(32), leaseProvider: 'proxy', platform: 'android', target: 'mobile' }), LEASE_ASK_AGAIN);
+            farm.closeAllConnections();
+            farm.close();
         }
     });
 });
@@ -110,7 +127,7 @@ describe('allocateQueued', () => {
     });
 
     it('pauses before asking again when the farm turned the request away at once', async () => {
-        for (const refusal of ['socket hang up', 'Remote daemon is unavailable', 'refused by simlock: No worker in the fleet can currently serve this request']) {
+        for (const refusal of ['Failed to communicate with daemon', 'Remote daemon is unavailable', 'refused by simlock: No worker in the fleet can currently serve this request']) {
             let calls = 0;
             const { q, pauses } = queue({
                 allocate: async () => {
@@ -159,14 +176,29 @@ describe('allocateQueued', () => {
     });
 
     it('fails closed at the queue deadline, naming the last answer', async () => {
-        const state = queue<string>({
+        const { q, released } = queue({
+            queueMs: 30,
             allocate: async () => {
-                state.tick(CUT_OFF_MS);
                 throw new Error('error code: 524');
+            },
+            pause
+        });
+        await assert.rejects(allocateQueued(q), { message: 'simlock: the farm granted no android device within the 0 min queue (error code: 524)' });
+        assert.equal(released.length, 1, 'and asks nothing more, although the pause crossed the deadline');
+    });
+
+    it('ends a request that still waits at the queue deadline, and gives it back', async () => {
+        const asked: string[] = [];
+        const { q, released } = queue({
+            queueMs: 30,
+            allocate: async (id, signal) => {
+                asked.push(id);
+                return pause(60_000, signal).then(() => 'lease');
             }
         });
-        await assert.rejects(allocateQueued(state.q), { message: 'simlock: the farm granted no android device within the 1 min queue (error code: 524)' });
-        assert.equal(state.released.length, 1);
+        await assert.rejects(allocateQueued(q), { message: 'simlock: the farm granted no android device within the 0 min queue (every device is taken)' });
+        assert.equal(asked.length, 1);
+        assert.deepEqual(released, asked);
     });
 
     it('asks nothing after an abort, and gives back a request it was cancelled in', async () => {

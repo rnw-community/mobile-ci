@@ -136,7 +136,7 @@ What it does for each worker slot:
   released by its own id and asked again without a pause, behind the requests waiting then.
   So is a dropped connection, and a lease the farm granted on a warm emulator gone from adb
   (`No Android device with serial`). A farm that turns requests away at once is asked again
-  every 10-15 s. Any other error fails at once, and so does `queueMs` running out.
+  every 10-15 s. Any other error fails at once. `queueMs` running out ends whatever it waits for.
 - **Pins and installs.** It leases one device (`ios-instance` or
   `android-instance`) and names it by simulator UDID or adb serial on every
   command. It uploads the app (at most `installConcurrency` big transfers at once, see below), then each

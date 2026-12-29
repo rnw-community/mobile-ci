@@ -86,7 +86,7 @@ the key.
 | `e2e-node-version`              | no       | `^24.8.0`                                          | Node.js version the e2e job runs the e2e project with, independent of `node-version` (which builds the app). tester-army e2e needs 22.22.3+ on Node 22, or 24.8+. |
 | `e2e-install-command`           | no       | `npm ci --no-audit --no-fund`                      | Installs the e2e project's dependencies, in `e2e-dir`. |
 | `e2e-command`                   | no       | `npx e2e run --target android`                     | Runs the suite, in `e2e-dir`. Gets the [environment contract](#e2e-suite-on-simlock); must write its report under `e2e-dir/.e2e`. |
-| `e2e-workers`                   | no       | `1`                                                | Devices leased and tests run at once per target (`E2E_WORKERS`). With `leaseFirst` in the e2e config, a busy farm gives the run fewer; ask for no more than the farm has. |
+| `e2e-workers`                   | no       | `1`                                                | Devices leased and tests run at once per target (`E2E_WORKERS`). With `leaseFirst` in the e2e config, a busy farm gives the run fewer. Workers times the targets that run at once must not exceed the farm's devices of this platform; [`e2e-concurrency-group`](#inputs) runs the targets one at a time. |
 | `e2e-retries`                   | no       | `1`                                                | Retries per failed test inside the run (`E2E_RETRIES`). |
 | `e2e-retry-engine-failures` | no | `false` | Run the tests of a suite that failed on engine or farm errors alone once more in the same job (`--last-failed` appended to `e2e-command`). A failed assertion never starts it. |
 | `e2e-env-job` | no | `''` | Exact display name of a job in this run to wait for just before the suite. Set together with `e2e-env-artifact`. See [caller example](../../actions/job-env/README.md). |
@@ -210,7 +210,7 @@ workflow's own tag into `e2e-dir/node_modules`, then runs `e2e-command` in
 | `E2E_APP_PATH` | absolute path of the repacked or built `.apk` |
 | `E2E_APP_ID` | the target's `appId` |
 | `E2E_TARGET` | the target's `name` |
-| `E2E_WORKERS` | `e2e-workers`; with `leaseFirst` the run lowers it itself to the devices it got |
+| `E2E_WORKERS` | `e2e-workers`, as asked for; with `leaseFirst` the engine then runs as many as it got devices |
 | `E2E_RETRIES` | `e2e-retries` |
 | `E2E_SESSION` | unique per platform, run, attempt and target; give it to agent-device as the session name |
 | `SIMLOCK_URL`, `SIMLOCK_TOKEN` | `simlock-url` and the `simlock-token` secret |

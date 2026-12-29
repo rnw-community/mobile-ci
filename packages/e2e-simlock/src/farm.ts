@@ -5,12 +5,12 @@ import { join } from 'node:path';
 export type Platform = 'ios' | 'android';
 
 /**
- * A lease request that ended while it waited in the farm's queue (a 524 from the public tunnel, a dropped connection, or
- * the gateway's own limit), or one the farm granted on a warm emulator that has left adb, which it reclaims within a
- * minute: the slot releases it and asks again.
+ * A lease request that ended while it waited in the farm's queue: a 524 from the public tunnel (`Invalid daemon response`),
+ * a dropped connection, agent-device's own limit or the gateway's. Or one the farm granted on a warm emulator that has
+ * left adb, which it reclaims within a minute. The slot releases it and asks again.
  */
 export const LEASE_ASK_AGAIN =
-    /Invalid daemon response|error code: 524|socket hang up|other side closed|timed out waiting for a device|No Android device with serial/i;
+    /Invalid daemon response|error code: 524|Failed to communicate with daemon|Failed to read daemon response|Daemon request timed out|timed out waiting for a device|No Android device with serial/i;
 
 /**
  * Errors that mean the farm, not one device, failed (simlock's gateway and agent-device wording): never worth a device swap.
@@ -49,12 +49,11 @@ export const pause: Pause = (ms, signal) =>
 
 export interface QueuedAllocation<L> {
     readonly platform: Platform;
-    /** Asks the farm for one lease under the given id. */
-    readonly allocate: (leaseId: string) => Promise<L>;
+    /** Asks the farm for one lease under the given id; aborting the signal must end the request. */
+    readonly allocate: (leaseId: string, signal: AbortSignal) => Promise<L>;
     /** Hands back a lease by id; a failure is ignored. */
     readonly release: (leaseId: string) => Promise<unknown>;
     readonly log: (message: string) => void;
-    /** Aborting it must end `allocate` too. */
     readonly signal: AbortSignal;
     readonly queueMs: number;
     readonly now?: () => number;
@@ -65,36 +64,37 @@ export interface QueuedAllocation<L> {
  * One lease through the farm's own queue. A request waits there while the farm is full, but the public Cloudflare tunnel
  * ends any request open past 100 s in a 524. One that ended that way, or was aborted, is released by its own id (the farm
  * may still have granted it), and the slot asks again at once, so it is out of the queue only for a moment. Only a farm
- * that turned the request away without letting it wait gets a pause first. Any other error fails at once; so does the
- * queue deadline.
+ * that turned the request away without letting it wait gets a pause first. Any other error fails at once; the queue
+ * deadline ends whatever the slot is waiting for.
  */
 export async function allocateQueued<L>(queue: QueuedAllocation<L>): Promise<L> {
     const now = queue.now ?? Date.now;
     const wait = queue.pause ?? pause;
-    const deadline = now() + queue.queueMs;
-    let said = '';
+    const deadline = AbortSignal.timeout(queue.queueMs);
+    const signal = AbortSignal.any([queue.signal, deadline]);
+    let said = 'every device is taken';
+    queue.signal.throwIfAborted();
     for (;;) {
-        queue.signal.throwIfAborted();
         const leaseId = randomBytes(16).toString('hex');
         const asked = now();
         try {
-            return await queue.allocate(leaseId);
+            return await queue.allocate(leaseId, signal);
         } catch (cause) {
             const message = cause instanceof Error ? cause.message : String(cause);
-            if (!queue.signal.aborted && !LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
+            if (!signal.aborted && !LEASE_ASK_AGAIN.test(message) && !FARM_DOWN.test(message)) {
                 throw cause;
             }
             await queue.release(leaseId).catch(() => undefined);
-            queue.signal.throwIfAborted();
-            if (now() > deadline) {
-                throw new Error(`simlock: the farm granted no ${queue.platform} device within the ${Math.round(queue.queueMs / 60_000)} min queue (${message})`, { cause });
-            }
-            if (message !== said) {
+            if (!signal.aborted && message !== said) {
                 queue.log(`simlock: no ${queue.platform} device yet (${message}); still asking`);
                 said = message;
             }
-            if (now() - asked < RETRY_MS) {
-                await wait(RETRY_MS + Math.floor(Math.random() * RETRY_JITTER_MS), queue.signal);
+            if (!signal.aborted && now() - asked < RETRY_MS) {
+                await wait(RETRY_MS + Math.floor(Math.random() * RETRY_JITTER_MS), signal).catch(() => undefined);
+            }
+            queue.signal.throwIfAborted();
+            if (deadline.aborted) {
+                throw new Error(`simlock: the farm granted no ${queue.platform} device within the ${Math.round(queue.queueMs / 60_000)} min queue (${said})`, { cause });
             }
         }
     }

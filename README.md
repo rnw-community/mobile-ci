@@ -157,7 +157,7 @@ An e2e suite now waits in the farm's own queue and starts with the devices it ge
 it polled the farm's free count without a place in that queue, so runs that lease directly
 took each device first, and it held devices while it waited for the rest (#360, #324).
 
-To move a caller to `@v6.0.0`:
+To move a caller to `@v6.0.0` (one that uses `simulator-device` has nothing to do but step 1):
 
 1. Delete `e2e-capacity-wait-minutes` and `e2e-full-capacity-wait-minutes` from calls to
    `ios-e2e.yml` and `android-e2e.yml`, and `targets`, `capacity-wait-minutes` and
@@ -166,8 +166,9 @@ To move a caller to `@v6.0.0`:
 2. Wrap the engine in the e2e config: `leaseFirst(mobile({ …, device: farm }), farm)`. See
    [`leaseFirst`](packages/e2e-simlock/README.md#leasefirstengine-farm). Without it a run waits
    for every worker's device before it starts.
-3. Set `e2e-workers` to no more than the farm has devices of that platform. The
-   workflows no longer lower it.
+3. Keep `e2e-workers` times the targets that run at once within the farm's devices of that
+   platform: the workflows no longer lower it or split the farm between targets. A shared
+   `e2e-concurrency-group` runs the targets one at a time.
 
 ## What changed in v5.0.0
 
@@ -590,7 +591,7 @@ that relied on the old default.
 | [`expo-base-binary`](actions/expo-base-binary/README.md)         | Fetch or publish the immutable base binary for a native key — GHCR OCI artifact (default) or default-branch workflow artifact. An unreadable store is never an absent base. |
 | [`expo-repack`](actions/expo-repack/README.md)                   | Turn a published base into this commit's binary without compiling native code: re-bundle the JS, rewrite the embedded Expo config, assert it, re-sign on Android. |
 | [`android-emulator`](actions/android-emulator/README.md)         | Standalone headless AVD lifecycle (`mode: start` / `mode: stop`) — fail-closed `emulator -accel-check` preflight, guest RAM/cores sized from the container's cgroup limits, optional host-wide `flock` emulator slot, job-scoped teardown — used by `store-screenshots.yml`'s `avd` capture leg. |
-| [`e2e-suite`](actions/e2e-suite/README.md) | The e2e job of `ios-e2e.yml` and `android-e2e.yml`: validates the call, runs a tester-army e2e suite against iOS simulators or Android emulators leased from a simlock farm (free devices split across targets; a run passes only when its command exits 0 and its report says it passed), and releases a killed run's leases. |
+| [`e2e-suite`](actions/e2e-suite/README.md) | The e2e job of `ios-e2e.yml` and `android-e2e.yml`: validates the call, runs a tester-army e2e suite against iOS simulators or Android emulators leased from a simlock farm (a run passes only when its command exits 0 and its report says it passed), and releases a killed run's leases. |
 | [`e2e-simlock-install`](actions/e2e-simlock-install/README.md) | Installs [`@mobile-ci/e2e-simlock`](packages/e2e-simlock/README.md), the simlock `DeviceProvider` shipped in this repository, into an e2e project from the action's own ref; fails closed before the project's own install. |
 | [`redroid-container`](actions/redroid-container/README.md)       | Standalone Redroid container lifecycle (`mode: start` / `mode: teardown`) — run-scoped naming, prewarm manifest, kernel-assigned loopback adb port — for jobs that drive the booted device themselves. |
 | [`capture-screenshots-android`](actions/capture-screenshots-android/README.md) | Drives an already-booted Android device (Redroid/AVD/physical) through a scene manifest — `wm size`/`wm density` device shaping, per-app locales, demo-mode status bar, per-cell seed hook — into a fixed `raw/android/<device-slug>/...` layout. |

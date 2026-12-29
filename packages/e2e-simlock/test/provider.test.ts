@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
+import { mobile } from '@e2e-dev/mobile';
+import { isEngineHandle } from 'e2e/engine';
+
 import { leaseFirst } from '../src/lease-first.ts';
 import { createProvider, simlockDevices, type SimlockOptions } from '../src/provider.ts';
 import { transfer } from '../src/transfers.ts';
@@ -14,11 +17,15 @@ import type { AddressInfo } from 'node:net';
 
 type Params = Record<string, unknown>;
 
+/** What simlock's own release by lease id does on the farm of the running test. */
+let endedById: (leaseId: string) => void;
+
 /** A fake agent-device client: each allocate grants the next device key, and installs fail as scripted. */
 function fakeFarm(deviceKeys: (string | undefined)[], installErrors: (string | undefined)[] = [], settingsErrors: (string | undefined)[] = []) {
     const calls = { allocate: [] as Params[], install: [] as Params[], settings: [] as Params[], release: [] as Params[], heartbeat: [] as Params[], sessions: [] as string[], allocateUrls: [] as string[], otherUrls: [] as string[] };
     let releaseError: Error | undefined;
     let heartbeatError: Error | undefined;
+    const granted = new Map<string, string | undefined>();
     const factory = (config: Params) => {
         calls.sessions.push(String(config.session));
         const url = String(config.daemonBaseUrl);
@@ -32,6 +39,7 @@ function fakeFarm(deviceKeys: (string | undefined)[], installErrors: (string | u
                         await new Promise((_, reject) => (params.signal as AbortSignal).addEventListener('abort', () => reject(new Error('request canceled'))));
                     }
                     const deviceKey = deviceKeys.shift();
+                    granted.set(String(params.leaseId), deviceKey);
                     return { leaseId: params.leaseId, clientId: params.clientId, ...(deviceKey === undefined ? {} : { deviceKey }) };
                 },
                 heartbeat: async (params: Params) => {
@@ -40,6 +48,7 @@ function fakeFarm(deviceKeys: (string | undefined)[], installErrors: (string | u
                     if (heartbeatError) throw heartbeatError;
                 },
                 release: async (params: Params) => {
+                    if (params.deviceKey === undefined) throw new Error('Lease owner scope is required');
                     calls.release.push(params);
                     calls.otherUrls.push(url);
                     if (releaseError) throw releaseError;
@@ -61,6 +70,7 @@ function fakeFarm(deviceKeys: (string | undefined)[], installErrors: (string | u
             }
         };
     };
+    endedById = leaseId => calls.release.push({ leaseId, deviceKey: granted.get(leaseId) });
     return {
         calls,
         load: async () => factory as never,
@@ -104,7 +114,9 @@ let realFetch: typeof fetch;
 beforeEach(() => {
     realFetch = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
-        /^https:\/\/farm[-.]/.test(String(input)) ? assert.fail(`asked the farm for ${String(input)}`) : realFetch(input, init)) as typeof fetch;
+        init?.method === 'DELETE' && String(input).startsWith('https://farm.test/v1/leases/')
+            ? (endedById(String(input).split('/').pop()!), new Response('{}', { status: 202 }))
+            : /^https:\/\/farm[-.]/.test(String(input)) ? assert.fail(`asked the farm for ${String(input)}`) : realFetch(input, init)) as typeof fetch;
 });
 afterEach(() => {
     globalThis.fetch = realFetch;
@@ -220,14 +232,13 @@ describe('acquire and release', () => {
         await provider.release(lease, releaseContext);
     });
 
-    it('sends deviceMode and the run\'s signal with the lease request, straight to the farm', async () => {
+    it('sends deviceMode with the lease request, straight to the farm', async () => {
         const farm = fakeFarm(['ios:mobile:A1B2']);
         const provider = createProvider({ ...ios, deviceMode: 'full' }, farm.load);
         const { req } = request('ios');
         const lease = await provider.acquire(req);
         assert.deepEqual(farm.calls.allocateUrls, ['https://farm.test/v1/agent-device'], 'the relay would not pass a cancelled request on');
         assert.equal(farm.calls.allocate[0]!.deviceMode, 'full');
-        assert.equal(farm.calls.allocate[0]!.signal, req.signal);
         await provider.release(lease, releaseContext);
     });
 
@@ -466,6 +477,7 @@ describe('leaseFirst', () => {
         assert.equal(farm.calls.install.length, 2);
         assert.ok(logs.includes('simlock: leased 2 of 4 android devices; starting with those'));
         const granted = new Set(leases.map(lease => lease.id));
+        assert.equal(farm.calls.release.length, 2);
         assert.ok(farm.calls.release.every(({ leaseId }) => !granted.has(String(leaseId))), 'only the cancelled requests were given back');
         for (const lease of leases) {
             await provider.release(lease, releaseContext);
@@ -484,12 +496,16 @@ describe('leaseFirst', () => {
         const farm = fakeFarm(['android:mobile:e-1']);
         const provider = createProvider(android, farm.load);
         const abort = new AbortController();
-        const slots: number[] = [];
-        const preparing = leaseFirst(engine(provider, slots, []), provider).prepare!(info(2, { signal: abort.signal }).info) as Promise<unknown>;
+        const preparing = leaseFirst(engine(provider, [], []), provider).prepare!(info(2, { signal: abort.signal }).info) as Promise<unknown>;
         setTimeout(() => abort.abort(new Error('interrupted')), 30);
         await assert.rejects(preparing, { message: 'interrupted' });
-        assert.deepEqual(slots, []);
         assert.ok(farm.calls.release.some(({ deviceKey }) => deviceKey === 'android:mobile:e-1'));
+    });
+
+    it('is still an engine to the runner', () => {
+        const provider = createProvider(android, fakeFarm([]).load);
+        const handle = mobile({ platform: 'android', device: provider });
+        assert.ok(isEngineHandle(leaseFirst(handle, provider)));
     });
 
     it('leases nothing for a target nothing runs on, and keeps the rest of the engine', async () => {

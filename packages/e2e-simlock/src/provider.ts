@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { assertFarmCompatible, runClients } from './compatibility.ts';
+import { endLease } from './exec.ts';
 import { allocateQueued, FARM_DOWN, gather, recordLease, UPLOAD_CUT, type Platform } from './farm.ts';
 import { startBootRelay, type BootRelay } from './relay.ts';
 import { configureTransfers, transfer } from './transfers.ts';
@@ -233,7 +234,7 @@ export function createProvider(
         const c = await client(session);
         const granted = await allocateQueued({
             platform,
-            allocate: leaseId =>
+            allocate: (leaseId, asking) =>
                 c.leases.allocate({
                     ...base,
                     leaseId,
@@ -241,12 +242,12 @@ export function createProvider(
                     platform,
                     target: 'mobile',
                     device,
-                    signal,
+                    signal: asking,
                     ...(options.osVersion === undefined ? {} : { osVersion: options.osVersion }),
                     ...(options.imageTag === undefined ? {} : { imageTag: options.imageTag }),
                     ...(options.deviceMode === undefined ? {} : { deviceMode: options.deviceMode })
                 }),
-            release: leaseId => c.leases.release({ ...base, leaseId }),
+            release: leaseId => endLease(options, leaseId),
             log,
             signal,
             queueMs
@@ -262,7 +263,7 @@ export function createProvider(
         // the proxy lists every device the token holds, so each command names the leased one.
         const deviceId = granted.deviceKey?.split(':').pop();
         if (!deviceId) {
-            await giveBack({ id: granted.leaseId, scope, stop: () => undefined }, log);
+            await giveBack({ id: granted.leaseId, stop: () => undefined }, log);
             throw new Error(`simlock lease ${granted.leaseId} names no device (deviceKey ${String(granted.deviceKey)})`);
         }
         log(`simlock lease ${granted.leaseId} granted in ${Date.now() - started} ms (${device} ${deviceId})`);
@@ -290,10 +291,9 @@ export function createProvider(
     };
 
     /** Ends a lease no run will drive. The engine releases only leases `acquire` returned: this one goes now, not one TTL later. */
-    const giveBack = async ({ id, scope, stop }: Pick<Leased, 'id' | 'scope' | 'stop'>, log: Run['log']): Promise<void> => {
+    const giveBack = async ({ id, stop }: Pick<Leased, 'id' | 'stop'>, log: Run['log']): Promise<void> => {
         stop();
-        const c = await client(`release-${id.slice(0, 8)}`);
-        await c.leases.release(scope).catch((cause: unknown) => log(`simlock: releasing unused lease ${id} failed: ${String(cause)}`));
+        await endLease(options, id).catch((cause: unknown) => log(`simlock: releasing unused lease ${id} failed: ${String(cause)}`));
     };
 
     const setUp = async (leased: Leased, request: DeviceRequest): Promise<DeviceLease> => {
@@ -361,10 +361,6 @@ export function createProvider(
             await checkFarm(run.log);
             const devices = await gather(run.slots, restMs, run.signal, (slot, signal) => lease(run, signal, String(slot)));
             gathered.set(runTarget(run), devices);
-            if (run.signal.aborted) {
-                await this.giveBackUnused(run);
-                run.signal.throwIfAborted();
-            }
             if (devices.length < run.slots) {
                 run.log(`simlock: leased ${devices.length} of ${run.slots} ${platform} devices; starting with those`);
             }

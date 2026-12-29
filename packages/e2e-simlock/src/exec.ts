@@ -49,6 +49,11 @@ async function call(api: SimlockApi, path: string, init: RequestInit = {}): Prom
     return response;
 }
 
+/** Ends a lease by its id alone, all that is known of a request that was cut off; agent-device's own release wants its device too. */
+export const endLease = async (api: SimlockApi, id: string): Promise<void> => {
+    await call(api, `/v1/leases/${id}`, { method: 'DELETE', signal: AbortSignal.timeout(15_000) });
+};
+
 /** undici's wording for a connection lost before (`fetch failed`) or during (`terminated`) the answer, and simlock's for a lost worker. */
 const TRANSIENT = /WORKER_UNREACHABLE|fetch failed|terminated/;
 

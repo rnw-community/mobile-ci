@@ -17,7 +17,7 @@ docs/examples/README.md. Start from the complete, CI-checked examples, then read
 ## Start here
 
 - [AGENTS.md](https://github.com/rnw-community/mobile-ci/blob/main/AGENTS.md): Canonical instructions for AI agents: conventions for changing this repo, and for consumers the workflow list, required permissions, OTA backend rules, secrets and pinning.
-- [README.md](https://github.com/rnw-community/mobile-ci/blob/main/README.md): Overview, decision guide ("which workflow do I need?"), what changed in v5.0.0, action and workflow catalogs.
+- [README.md](https://github.com/rnw-community/mobile-ci/blob/main/README.md): Overview, decision guide ("which workflow do I need?"), what changed in v6.0.0 and v5.0.0, action and workflow catalogs.
 - [docs/examples/README.md](https://github.com/rnw-community/mobile-ci/blob/main/docs/examples/README.md): Index of complete caller workflows and a permissions-at-a-glance table.
 
 ## Examples
