@@ -6,7 +6,7 @@
 > warm-up, store screenshots, development and store releases, and OTA updates
 > (EAS-free GitHub Release previews or EAS Update).
 
-Pin `@v5.4.0 # v5.4.0` (or a full commit SHA); `v5` floats on the current
+Pin `@v6.0.0 # v6.0.0` (or a full commit SHA); `v6` floats on the current
 major. The e2e workflows and farm captures need the `simlock-token` secret, unless `ios-e2e.yml` runs on one
 Mac with `simulator-device`.
 Every calling job needs a
@@ -17,7 +17,7 @@ docs/examples/README.md. Start from the complete, CI-checked examples, then read
 ## Start here
 
 - [AGENTS.md](https://github.com/rnw-community/mobile-ci/blob/main/AGENTS.md): Canonical instructions for AI agents: conventions for changing this repo, and for consumers the workflow list, required permissions, OTA backend rules, secrets and pinning.
-- [README.md](https://github.com/rnw-community/mobile-ci/blob/main/README.md): Overview, decision guide ("which workflow do I need?"), what changed in v5.0.0, action and workflow catalogs.
+- [README.md](https://github.com/rnw-community/mobile-ci/blob/main/README.md): Overview, decision guide ("which workflow do I need?"), what changed in v6.0.0 and v5.0.0, action and workflow catalogs.
 - [docs/examples/README.md](https://github.com/rnw-community/mobile-ci/blob/main/docs/examples/README.md): Index of complete caller workflows and a permissions-at-a-glance table.
 
 ## Examples

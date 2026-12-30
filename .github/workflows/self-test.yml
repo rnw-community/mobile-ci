@@ -109,21 +109,27 @@ jobs:
                   avifenc --version | head -n 1
                   command -v cwebp ffprobe
 
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: '1.5.0'
+
+            # Its tests run in the step tests below and load the real agent-device client.
+            - name: Install packages/e2e-simlock
+              shell: bash
+              working-directory: packages/e2e-simlock
+              run: bun install --frozen-lockfile --ignore-scripts
+
             - name: Run the action step tests
               shell: bash
               env:
                   COMPOSE_MEDIA_REQUIRE_TOOLS: '1'
               run: tests/run-tests.sh
 
-            - name: Setup Bun
-              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-              with:
-                  bun-version: '1.5.0'
-
             - name: Typecheck packages/e2e-simlock
               shell: bash
               working-directory: packages/e2e-simlock
-              run: bun install --frozen-lockfile --ignore-scripts && bun check --no-script -p .
+              run: bun check --no-script -p .
 
             - name: Shellcheck the test harness and every extracted step script
               shell: bash

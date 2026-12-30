@@ -12,8 +12,8 @@ import type { AddressInfo } from 'node:net';
  * answers `boot` for the simulator UDID or emulator serial the engine names. A bare session
  * `close` would end the simlock lease and wipe the device mid-run (the engine closes a slot's
  * session on a worker respawn), so the relay answers that too; the provider releases the lease
- * at the end of the run. A lease allocate gains the target's `deviceMode`, and an iOS screenshot the
- * runner capture backend, when the target asks for them (`rewritten`). A read the tunnel cuts off is asked
+ * at the end of the run. An iOS screenshot gains the runner capture backend when the target asks for it
+ * (`rewritten`). A read the tunnel cuts off is asked
  * again (`idempotentCommand`), and so is a read sent while the worker holding the device is off the
  * gateway (`workerOffGateway`). Every other request, uploads included, passes through untouched.
  */
@@ -58,8 +58,6 @@ export function upstreamPath(basePath: string, requestTarget: string): string | 
     return `${basePath.replace(/\/+$/, '')}${requestTarget}`;
 }
 
-export type DeviceMode = 'slim' | 'full';
-
 type Rpc = { id?: unknown; method?: unknown; params?: Record<string, unknown> };
 
 const rpcReply = (id: unknown, result: unknown): Buffer => Buffer.from(JSON.stringify({ jsonrpc: '2.0', id, result }));
@@ -88,30 +86,22 @@ export function localReply(rpc: Rpc): Buffer | undefined {
     return rpcError(rpc.id, 'simlock relay: boot names no udid or serial');
 }
 
-const LEASE_ALLOCATE = /^agent[_-]device\.lease\.allocate$/;
 const COMMAND = /^agent[_-]device\.command$/;
 
-/** What the relay adds to requests on their way to the farm: the one place either field reaches the wire. */
+/** What the relay adds to requests on their way to the farm: the one place it reaches the wire. */
 export interface RelayRewrites {
-    /** Put on every lease allocate as `params.deviceMode`. */
-    readonly deviceMode?: DeviceMode;
     /** iOS: take every `screenshot` from the XCTest runner, (no Dynamic Island). */
     readonly runnerScreenshots?: boolean;
 }
 
 /**
- * The request as the farm must see it, or undefined to forward it as sent. agent-device 0.21.36 and
- * older have no field for either:
- * - TODO(callstack/agent-device#4183): pass `deviceMode` to `leases.allocate` and drop this rule.
- * - TODO(callstack/agent-device#4184): pass `captureBackend: 'runner'` to the screenshot call and
- *   drop this rule. The runner already captures at device density, and the daemon refuses
- *   `screenshotPixelDensity` beside it, so the rule removes that flag.
+ * The request as the farm must see it, or undefined to forward it as sent.
+ * TODO(callstack/agent-device#4184): pass `captureBackend: 'runner'` to the screenshot call and drop this rule. The
+ * runner already captures at device density, and the daemon refuses `screenshotPixelDensity` beside it, so the rule
+ * removes that flag.
  */
 export function rewritten(rpc: Rpc, rewrites: RelayRewrites): Rpc | undefined {
     const method = typeof rpc.method === 'string' ? rpc.method : '';
-    if (rewrites.deviceMode !== undefined && LEASE_ALLOCATE.test(method)) {
-        return { ...rpc, params: { ...rpc.params, deviceMode: rewrites.deviceMode } };
-    }
     if (rewrites.runnerScreenshots === true && COMMAND.test(method) && rpc.params?.command === 'screenshot') {
         const flags: Record<string, unknown> = { ...(rpc.params.flags as Record<string, unknown> | undefined), screenshotCaptureBackend: 'runner' };
         delete flags.screenshotPixelDensity;

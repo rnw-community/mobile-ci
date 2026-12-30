@@ -49,7 +49,7 @@ the section that matches your task; skip the other.
   on npm: `actions/e2e-simlock-install` copies it from the action's own ref into
   an e2e project, and `scripts/fetch-e2e-simlock.sh` does so from a pinned tag.
   Its `node:test` suite runs from `tests/e2e-simlock-package_test.sh`
-  (Node 22.18+ type stripping); `self-test.yml` also typechecks it.
+  (Node 22.18+ type stripping); `self-test.yml` installs its packages first and also typechecks it.
 - `profiles/ci.json` — the simslim profile every simulator, in CI and locally,
   is slimmed against; the actions resolve `slim-profile: bundled` to it.
 - `scripts/ci-metrics.py` — the #272 report: PR feedback, queue time per
@@ -214,7 +214,7 @@ and style findings may be fixed or answered with reasoning.**
 
 Self-references pin to the exact release tag (`@vX.Y.Z # vX.Y.Z`);
 consumers pin to an exact tag or a full commit SHA, or float on the
-sliding major tag (`v5` is current) at their own risk. The exact
+sliding major tag (`v6` is current) at their own risk. The exact
 tag-and-publish procedure, including moving the floating major tag of the
 release being cut — and only that major's, so `v1` stays frozen — lives in
 [RELEASE.md](RELEASE.md) — never move a release tag manually outside that
@@ -328,12 +328,12 @@ which secret and how it fails fast when one is missing.
 ### Pinning
 
 Pin to an exact `vX.Y.Z` tag or a full commit SHA, with a trailing
-`# comment`. A floating major tag (`v5`) exists for consumers who accept
+`# comment`. A floating major tag (`v6`) exists for consumers who accept
 moving with the latest release of that major; `@main` can change without a
 deprecation window.
 
 ```yaml
-uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.4.0 # v5.4.0
+uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.0.0 # v6.0.0
 ```
 
 ### Self-hosted runner prerequisites
@@ -363,7 +363,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v5.4.0 # v5.4.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.0.0 # v6.0.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]
@@ -376,7 +376,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v5.4.0 # v5.4.0
+        uses: rnw-community/mobile-ci/.github/workflows/android-e2e.yml@v6.0.0 # v6.0.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p android"}]
@@ -390,4 +390,5 @@ Add the warm-up ([docs/examples/public-expo-app/warm-up.yml](docs/examples/publi
 with the same `fingerprint-config` / `fingerprint-env`, or every pull request
 whose native key moved compiles natively.
 
-Moving from v4: see [What changed in v5.0.0](README.md#what-changed-in-v500).
+Moving from v5: see [What changed in v6.0.0](README.md#what-changed-in-v600); from v4, first
+[What changed in v5.0.0](README.md#what-changed-in-v500).

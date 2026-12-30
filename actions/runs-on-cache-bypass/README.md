@@ -19,7 +19,7 @@ on a mixed fleet. Place it before the first step that touches artifacts.
 | `applied` | `true` when `runs-on/action` ran in this job. |
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v5.4.0 # v5.4.0
+- uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.0.0 # v6.0.0
   with:
       enabled: ${{ inputs.runs-on-cache-bypass }}
 ```

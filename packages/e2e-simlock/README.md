@@ -19,8 +19,8 @@ mobile-ci's release tags.
 - **Locally**, after `npm ci` in the e2e project:
 
   ```sh
-  curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v5.4.0/scripts/fetch-e2e-simlock.sh
-  bash fetch-e2e-simlock.sh v5.4.0 e2e
+  curl -fsSLO https://raw.githubusercontent.com/rnw-community/mobile-ci/v6.0.0/scripts/fetch-e2e-simlock.sh
+  bash fetch-e2e-simlock.sh v6.0.0 e2e
   ```
 
   Pin the same tag your workflows use. Any `npm ci` replaces `node_modules`, so
@@ -55,27 +55,25 @@ device leased, naming each copy, its path and the version to pin.
 ```ts
 // e2e.config.ts
 import { mobile } from '@e2e-dev/mobile';
-import { simlockDevices } from '@mobile-ci/e2e-simlock';
+import { leaseFirst, simlockDevices } from '@mobile-ci/e2e-simlock';
 
 import type { E2EConfig } from 'e2e';
 
 const platform = process.env.E2E_PLATFORM === 'android' ? 'android' : 'ios';
 
+const farm = simlockDevices({
+    url: process.env.SIMLOCK_URL!,
+    token: process.env.SIMLOCK_TOKEN!,
+    platform,
+    device: platform === 'ios' ? 'iPhone 17 Pro' : 'Pixel 6',
+    tenant: 'my-app'
+});
+
 export default {
     targets: [
         {
             name: platform,
-            engine: mobile({
-                platform,
-                session: process.env.E2E_SESSION,
-                device: simlockDevices({
-                    url: process.env.SIMLOCK_URL!,
-                    token: process.env.SIMLOCK_TOKEN!,
-                    platform,
-                    device: platform === 'ios' ? 'iPhone 17 Pro' : 'Pixel 6',
-                    tenant: 'my-app'
-                })
-            }),
+            engine: leaseFirst(mobile({ platform, session: process.env.E2E_SESSION, device: farm }), farm),
             app: { bundleId: process.env.E2E_APP_ID, appPath: process.env.E2E_APP_PATH }
         }
     ],
@@ -90,6 +88,22 @@ The workflows set every variable above (`E2E_PLATFORM`, `E2E_SESSION`,
 [E2E suite on simlock](../../docs/workflows/ios-e2e.md#e2e-suite-on-simlock).
 An app with one platform names it instead of reading `E2E_PLATFORM`; a repository
 with several apps gives each its own target.
+
+### `leaseFirst(engine, farm)`
+
+`@e2e-dev/mobile` starts a run only when every worker slot has a device, so on a busy
+farm a run asking for 8 holds the ones it got and tests nothing. `leaseFirst` leases
+before the engine does and starts it with the devices the farm granted: at once when
+that is all of them, else `restMs` after the first one, cancelling the other requests.
+The run keeps that many workers to its end. It fails only when no device came within
+`queueMs`. Ask for no more workers than the farm runs at once, or every run waits
+`restMs` for devices that cannot come. One `e2e` command that selects several targets
+leases for all of them before the first test, so the farm must have room for their
+workers together; otherwise run one target per command.
+
+`farm` is the same provider the engine got as its `device`. Without `leaseFirst` a run
+waits up to `queueMs` for every slot's device. `mobileTools()` takes the `mobile()`
+engine itself, not the handle `leaseFirst` returns.
 
 ### `simlockDevices(options)`
 
@@ -107,7 +121,8 @@ with several apps gives each its own target.
 | `extraApps` | no | `[]` | `.app`/`.apk` paths installed on every device after the app under test. |
 | `ttlMs` | no | `180000` | Lease TTL, renewed every third of it. |
 | `installConcurrency` | no | `3` | Big transfers in flight at once on this machine, across the runner and all its workers: app uploads and exec payloads over 1 MiB (E2EDrop files and archives). Each crosses the tunnel, where a request past 100 s ends in a 524. |
-| `queueMs` | no | `1200000` | How long a slot waits for a free device before the run fails. |
+| `queueMs` | no | `1200000` | How long a slot waits in the farm's queue before it gives up. |
+| `restMs` | no | `300000` | With `leaseFirst`: how long a run that has its first device waits for the rest. |
 | `tenant` | no | `'mobile-ci-e2e'` | simlock tenant the leases are filed under; name your project. |
 
 A malformed option throws at config load, naming the option.
@@ -118,11 +133,12 @@ What it does for each worker slot:
   protocol accepts fails the run before any lease (see
   [agent-device version](#agent-device-version)). A farm that does not answer
   the check is left to the lease request.
-- **Queues client-side.** Before it asks for a lease, it polls `/v1/status`
-  until the farm has a device of the platform free. A request the public tunnel
-  cuts off (a 524, or a dropped connection) is released by its own id and asked again, and so is one
-  the farm granted on a warm emulator gone from adb (`No Android device with serial`). Any other error
-  fails at once, and so does `queueMs` running out or an interrupt.
+- **Queues at the farm.** It asks for a lease at once, and the request waits in the
+  farm's own queue. The public tunnel ends a request open past 100 s (a 524): that one is
+  released by its own id and asked again without a pause, behind the requests waiting then.
+  So is a dropped connection, and a lease the farm granted on a warm emulator gone from adb
+  (`No Android device with serial`). A farm that turns requests away at once is asked again
+  every 10-15 s. Any other error fails at once. `queueMs` running out ends whatever it waits for.
 - **Pins and installs.** It leases one device (`ios-instance` or
   `android-instance`) and names it by simulator UDID or adb serial on every
   command. It uploads the app (at most `installConcurrency` big transfers at once, see below), then each
@@ -155,11 +171,7 @@ so a farm that is really down still fails. A read the gateway answers
 with `WORKER_UNREACHABLE` (a 503: the worker holding the device dropped off the
 gateway, and reconnects within seconds) is asked again the same way; after the third
 such answer the gateway's own reply goes back to the test. A command that changes state, `open` included (a deep link would navigate twice), is never
-sent twice, not even then (the link may have dropped after the worker ran it), and a `find` it can't prove reads (`find` clicks by default) counts as one. The lease allocate goes through
-it too, and gains the target's `deviceMode` on the wire as `params.deviceMode`:
-agent-device 0.21.36 and older drop the field from `leases.allocate`, and the
-relay rewrite goes away once it passes it (callstack/agent-device#4183). The
-farm must map `deviceMode` onto the lease's mode (callstackincubator/simlock#1225).
+sent twice, not even then (the link may have dropped after the worker ran it), and a `find` it can't prove reads (`find` clicks by default) counts as one.
 With `iosScreenshotBackend: 'runner'` the relay also sets
 `flags.screenshotCaptureBackend = 'runner'` on every `screenshot` command and drops
 `screenshotPixelDensity`: the runner already captures at device density, and the
