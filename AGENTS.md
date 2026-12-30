@@ -49,7 +49,7 @@ the section that matches your task; skip the other.
   on npm: `actions/e2e-simlock-install` copies it from the action's own ref into
   an e2e project, and `scripts/fetch-e2e-simlock.sh` does so from a pinned tag.
   Its `node:test` suite runs from `tests/e2e-simlock-package_test.sh`
-  (Node 22.18+ type stripping); `self-test.yml` also typechecks it.
+  (Node 22.18+ type stripping); `self-test.yml` installs its packages first and also typechecks it.
 - `profiles/ci.json` — the simslim profile every simulator, in CI and locally,
   is slimmed against; the actions resolve `slim-profile: bundled` to it.
 - `scripts/ci-metrics.py` — the #272 report: PR feedback, queue time per
