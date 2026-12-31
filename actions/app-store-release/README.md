@@ -41,8 +41,11 @@ What a run does, in order:
    else fails the step before any change to the version.
 
 With `dry-run: true` (the default) only `GET` requests are made; the step
-summary lists every step as `would do`, `unchanged` or `resolved`. A rejected
-call fails the step with App Store Connect's own error list, including the
+summary lists every step as `would do`, `unchanged` or `resolved`. On HTTP 401,
+the action retries a GET once with a fresh token. It never retries a write
+on 401. A final 401 reports the runner clock minus the response `Date` in
+seconds when available and omits the response body. Other rejected calls
+fail the step with App Store Connect's own error list, including the
 `associatedErrors` that name a missing screenshot set or metadata field.
 
 Version metadata, screenshots and the review contact are not touched: upload

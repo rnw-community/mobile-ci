@@ -118,13 +118,14 @@ const createClient = inputs => {
         const now = Math.floor(Date.now() / 1000);
         const header = Buffer.from(JSON.stringify({ alg: 'ES256', kid: inputs.keyId, typ: 'JWT' })).toString('base64url');
         const payload = Buffer.from(
-            JSON.stringify({ iss: inputs.issuerId, iat: now, exp: now + 1200, aud: 'appstoreconnect-v1' }),
+            JSON.stringify({ iss: inputs.issuerId, iat: now - 60, exp: now + 600, aud: 'appstoreconnect-v1' }),
         ).toString('base64url');
         const signature = sign('sha256', Buffer.from(`${header}.${payload}`), { key: inputs.key, dsaEncoding: 'ieee-p1363' });
         return `${header}.${payload}.${signature.toString('base64url')}`;
     };
 
     const send = async (method, path, body) => {
+        let retriedUnauthorized = false;
         for (let attempt = 1; ; attempt += 1) {
             let response;
             try {
@@ -141,6 +142,17 @@ const createClient = inputs => {
                 console.log(`::warning::App Store Connect '${method} ${path}' failed (${error.message}); retry ${attempt}/${MAX_ATTEMPTS - 1}.`);
                 await new Promise(resolve => setTimeout(resolve, attempt * 10_000));
                 continue;
+            }
+            if (response.status === 401) {
+                const serverTime = Date.parse(response.headers.get('date'));
+                const skew = Number.isFinite(serverTime) ? `${Math.round((Date.now() - serverTime) / 1000)}s` : 'unknown (missing or invalid Date)';
+                await response.body?.cancel();
+                if (method === 'GET' && !retriedUnauthorized) {
+                    retriedUnauthorized = true;
+                    console.log(`::warning::App Store Connect 'GET ${path}' returned HTTP 401; retrying once with a fresh token.`);
+                    continue;
+                }
+                fail(`App Store Connect '${method} ${path}' returned HTTP 401 (runner minus server: ${skew}).`);
             }
             const retriable = response.status === 429 || (method === 'GET' && response.status >= 500);
             if (retriable && attempt < MAX_ATTEMPTS) {
