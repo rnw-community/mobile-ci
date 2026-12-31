@@ -125,7 +125,6 @@ const createClient = inputs => {
     };
 
     const send = async (method, path, body) => {
-        let retriedUnauthorized = false;
         for (let attempt = 1; ; attempt += 1) {
             let response;
             try {
@@ -143,18 +142,7 @@ const createClient = inputs => {
                 await new Promise(resolve => setTimeout(resolve, attempt * 10_000));
                 continue;
             }
-            if (response.status === 401) {
-                const serverTime = Date.parse(response.headers.get('date'));
-                const skew = Number.isFinite(serverTime) ? `${Math.round((Date.now() - serverTime) / 1000)}s` : 'unknown (missing or invalid Date)';
-                await response.body?.cancel();
-                if (method === 'GET' && !retriedUnauthorized) {
-                    retriedUnauthorized = true;
-                    console.log(`::warning::App Store Connect 'GET ${path}' returned HTTP 401; retrying once with a fresh token.`);
-                    continue;
-                }
-                fail(`App Store Connect '${method} ${path}' returned HTTP 401 (runner minus server: ${skew}).`);
-            }
-            const retriable = response.status === 429 || (method === 'GET' && response.status >= 500);
+            const retriable = response.status === 429 || (method === 'GET' && (response.status === 401 || response.status >= 500));
             if (retriable && attempt < MAX_ATTEMPTS) {
                 console.log(`::warning::App Store Connect '${method} ${path}' returned HTTP ${response.status}; retry ${attempt}/${MAX_ATTEMPTS - 1}.`);
                 await new Promise(resolve => setTimeout(resolve, attempt * 10_000));

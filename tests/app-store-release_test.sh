@@ -132,35 +132,14 @@ assert_equals 0 "$STEP_STATUS" 'exit status' \
     && assert_equals '2 2' "$(jq -rs --arg key "GET $ASC/apps/$APP" 'map(select(.key == $key).authorization) | [length, (unique | length)] | join(" ")' "$dir/requests.jsonl")" 'GETs and distinct tokens' \
     && pass_case
 
-case_start 'a second 401 stops the GET and reports the final clock difference'
-dir="$(asc_workspace)"
-route "$dir" "GET $ASC/apps/$APP" 401 null
-cat > "$dir/dated.mjs" <<'NODE'
-await import(process.env.REPO_ROOT + '/tests/lib/fetch-mock.mjs');
-Date.now = () => 1800000000000;
-const mock = globalThis.fetch;
-let calls = 0;
-globalThis.fetch = async (url, init) => {
-    const response = await mock(url, init);
-    const date = new Date(Date.now() - (++calls === 1 ? 5000 : 37000)).toUTCString();
-    return Response.json({ errors: [{ detail: init.headers.Authorization }] }, { status: response.status, headers: { date } });
-};
-NODE
-release "$dir" NODE_OPTIONS="--import=$dir/dated.mjs"
-assert_equals 1 "$STEP_STATUS" 'exit status' \
-    && assert_equals 2 "$(jq -s length "$dir/requests.jsonl")" 'GETs' \
-    && assert_equals 0 "$(grep -Ec 'eyJ|PRIVATE KEY' "$dir/log")" 'credential leaks' \
-    && assert_contains "$(cat "$dir/log")" 'HTTP 401 (runner minus server: 37s)' 'clock diagnostic' \
-    && pass_case
-
-case_start 'a 401 on a write fails immediately even without a Date header'
+case_start 'a 401 on a write fails immediately'
 dir="$(asc_workspace)"
 new_version_routes "$dir"
 route "$dir" "POST $ASC/appStoreVersions" 401 null
 release "$dir" DRY_RUN=false
 assert_equals 1 "$STEP_STATUS" 'exit status' \
     && assert_equals "POST $ASC/appStoreVersions" "$(mutations "$dir")" 'one POST' \
-    && assert_contains "$(cat "$dir/log")" 'HTTP 401 (runner minus server: unknown' 'clock diagnostic' \
+    && assert_contains "$(cat "$dir/log")" 'returned HTTP 401' 'error' \
     && pass_case
 
 case_start 'a real run creates the version, attaches the build and submits it for review'
