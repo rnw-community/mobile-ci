@@ -143,7 +143,7 @@ runs:
           now=$(date +%s)
           header_b64=$(printf '{"alg":"ES256","kid":"%s","typ":"JWT"}' "$ASC_KEY_ID" | b64url)
           payload_b64=$(printf '{"iss":"%s","iat":%s,"exp":%s,"aud":"appstoreconnect-v1"}' \
-            "$ASC_ISSUER_ID" "$((now - 60))" "$((now + 600))" | b64url)
+            "$ASC_ISSUER_ID" "$now" "$((now + 1200))" | b64url)
           signing_input="${header_b64}.${payload_b64}"
 
           # ES256 JWTs carry the signature as 32 bytes of r concatenated with
