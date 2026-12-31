@@ -41,9 +41,12 @@ What a run does, in order:
    else fails the step before any change to the version.
 
 With `dry-run: true` (the default) only `GET` requests are made; the step
-summary lists every step as `would do`, `unchanged` or `resolved`. A rejected
-call fails the step with App Store Connect's own error list, including the
-`associatedErrors` that name a missing screenshot set or metadata field.
+summary lists every step as `would do`, `unchanged` or `resolved`. App Store
+Connect sometimes refuses a valid token with HTTP 401, so a `GET` is retried
+with a fresh token, like a server error; a write is never retried on 401. A
+rejected call fails the step with App Store Connect's own error list,
+including the `associatedErrors` that name a missing screenshot set or
+metadata field.
 
 Version metadata, screenshots and the review contact are not touched: upload
 them first (for example with fastlane `deliver`, or
@@ -87,7 +90,7 @@ The API key needs the App Manager role (or Admin).
       printf '%s' "$ASC_API_KEY" > "$RUNNER_TEMP/asc-api-key.p8"
       chmod 600 "$RUNNER_TEMP/asc-api-key.p8"
 
-- uses: rnw-community/mobile-ci/actions/app-store-release@v6.0.0 # v6.0.0
+- uses: rnw-community/mobile-ci/actions/app-store-release@v6.0.1 # v6.0.1
   with:
       app-id: '6449440933'
       version: 2.35.0

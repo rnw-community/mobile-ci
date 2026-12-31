@@ -34,7 +34,7 @@ non-string `extends`, `channel` or `environment`.
 
 ```yaml
 - id: profile
-  uses: rnw-community/mobile-ci/actions/eas-profile-env@v6.0.0 # v6.0.0
+  uses: rnw-community/mobile-ci/actions/eas-profile-env@v6.0.1 # v6.0.1
   with:
       app-dir: apps/mobile
       profiles: production

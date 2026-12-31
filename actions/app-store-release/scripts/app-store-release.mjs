@@ -118,7 +118,7 @@ const createClient = inputs => {
         const now = Math.floor(Date.now() / 1000);
         const header = Buffer.from(JSON.stringify({ alg: 'ES256', kid: inputs.keyId, typ: 'JWT' })).toString('base64url');
         const payload = Buffer.from(
-            JSON.stringify({ iss: inputs.issuerId, iat: now, exp: now + 1200, aud: 'appstoreconnect-v1' }),
+            JSON.stringify({ iss: inputs.issuerId, iat: now - 60, exp: now + 600, aud: 'appstoreconnect-v1' }),
         ).toString('base64url');
         const signature = sign('sha256', Buffer.from(`${header}.${payload}`), { key: inputs.key, dsaEncoding: 'ieee-p1363' });
         return `${header}.${payload}.${signature.toString('base64url')}`;
@@ -142,7 +142,7 @@ const createClient = inputs => {
                 await new Promise(resolve => setTimeout(resolve, attempt * 10_000));
                 continue;
             }
-            const retriable = response.status === 429 || (method === 'GET' && response.status >= 500);
+            const retriable = response.status === 429 || (method === 'GET' && (response.status === 401 || response.status >= 500));
             if (retriable && attempt < MAX_ATTEMPTS) {
                 console.log(`::warning::App Store Connect '${method} ${path}' returned HTTP ${response.status}; retry ${attempt}/${MAX_ATTEMPTS - 1}.`);
                 await new Promise(resolve => setTimeout(resolve, attempt * 10_000));

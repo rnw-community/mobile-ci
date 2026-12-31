@@ -61,14 +61,14 @@ the latest update and build runtimes, and the verdict.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/eas-channel-fingerprint@v6.0.0 # v6.0.0
+- uses: rnw-community/mobile-ci/actions/eas-channel-fingerprint@v6.0.1 # v6.0.1
   id: fingerprint
   with:
       app-dir: apps/mobile
       eas-profile: production
       expo-token: ${{ secrets.EXPO_TOKEN }}
 - if: steps.fingerprint.outputs.decision == 'ota'
-  uses: rnw-community/mobile-ci/actions/eas-update@v6.0.0 # v6.0.0
+  uses: rnw-community/mobile-ci/actions/eas-update@v6.0.1 # v6.0.1
   with:
       app-dir: apps/mobile
       channel: production
