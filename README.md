@@ -1,3 +1,5 @@
+[![russia must lose. Ukraine must win. Donate.](https://vitaliiyehorov.dev/ukraine/banner.svg)](https://savelife.in.ua/en/donate-en/)
+
 [![self-test](https://github.com/rnw-community/mobile-ci/actions/workflows/self-test.yml/badge.svg)](https://github.com/rnw-community/mobile-ci/actions/workflows/self-test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
