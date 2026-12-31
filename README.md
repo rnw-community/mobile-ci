@@ -159,7 +159,7 @@ An e2e suite now waits in the farm's own queue and starts with the devices it ge
 it polled the farm's free count without a place in that queue, so runs that lease directly
 took each device first, and it held devices while it waited for the rest (#360, #324).
 
-To move a caller to `@v6.0.0` (one that uses `simulator-device` has nothing to do but step 1):
+To move a caller to `@v6.0.1` (one that uses `simulator-device` has nothing to do but step 1):
 
 1. Delete `e2e-capacity-wait-minutes` and `e2e-full-capacity-wait-minutes` from calls to
    `ios-e2e.yml` and `android-e2e.yml`, and `targets`, `capacity-wait-minutes` and
