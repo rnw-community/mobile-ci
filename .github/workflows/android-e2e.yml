@@ -1170,7 +1170,7 @@ jobs:
                   key: ${{ inputs.git-cache-key }}
                   restore-keys: ${{ inputs.git-cache-key }}
             - name: Discard partly restored git objects
-              if: steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''
+              if: always() && steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''
               shell: bash
               run: rm -rf .git
             - name: Checkout repository

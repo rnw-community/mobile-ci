@@ -46,7 +46,7 @@ def git_step(job_id):
                 and restore['if'] == "inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''"
                 and restore['continue-on-error'] is True and restore['timeout-minutes'] == 2
                 and restore['with'] == {'path': '.git', 'key': prefix, 'restore-keys': prefix}
-                and discard['if'] == "steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''"
+                and discard['if'] == "always() && steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''"
                 and discard['run'] == 'rm -rf .git'
                 and steps[steps.index(restore) + 1:steps.index(restore) + 3] == [discard, step(job_id, 'Checkout repository')])
 problems = eval(os.environ['EXPR'])
