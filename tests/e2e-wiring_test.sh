@@ -37,6 +37,15 @@ def data_step(job_id, source, following):
                 and data['if'].endswith(source + ".e2e-env-job != ''")
                 and steps[index + 1] == step(job_id, following)
                 and index < steps.index(step(job_id, 'Apply e2e-secrets-env')))
+def git_step(job_id):
+    restore = step(job_id, 'Restore the saved git objects')
+    steps = job(job_id)['steps']
+    prefix = '${{ inputs.git-cache-key }}'
+    return not (restore['uses'].startswith('actions/cache/restore@')
+                and restore['if'] == "inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''"
+                and restore['continue-on-error'] is True
+                and restore['with'] == {'path': '.git', 'key': prefix, 'restore-keys': prefix}
+                and steps[steps.index(restore) + 1] == step(job_id, 'Checkout repository'))
 problems = eval(os.environ['EXPR'])
 if problems:
     print(problems)
@@ -201,7 +210,7 @@ for job in 'ios-e2e plan-call' 'android-e2e plan-call' 'ios-e2e e2e' 'android-e2
     if [ "$job" = plan-call ]; then
         expression='inputs["git-cache-key"]["default"] != "" or job("plan")["with"].get("git-cache-key") != "${{ inputs.git-cache-key }}"'
     else
-        expression="(lambda steps, restore: steps[steps.index(restore) + 1].get('name') != 'Checkout repository' or restore.get('if') != \"inputs.git-cache-key != ''\" or restore.get('continue-on-error') is not True or restore['with'] != {'path': '.git', 'key': '\${{ inputs.git-cache-key }}\${{ github.run_id }}', 'restore-keys': '\${{ inputs.git-cache-key }}'})(job('$job')['steps'], step('$job', 'Restore the saved git objects'))"
+        expression="git_step('$job')"
     fi
     if out="$(check "$REPO_ROOT/.github/workflows/$workflow.yml" "$expression")"; then pass_case; else fail_case "$out"; fi
 done

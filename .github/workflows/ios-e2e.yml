@@ -1173,12 +1173,12 @@ jobs:
               shell: bash
               run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
             - name: Restore the saved git objects
-              if: inputs.git-cache-key != ''
+              if: inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''
               continue-on-error: true
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: .git
-                  key: ${{ inputs.git-cache-key }}${{ github.run_id }}
+                  key: ${{ inputs.git-cache-key }}
                   restore-keys: ${{ inputs.git-cache-key }}
 
             - name: Checkout repository
