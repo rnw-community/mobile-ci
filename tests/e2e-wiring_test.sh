@@ -38,14 +38,17 @@ def data_step(job_id, source, following):
                 and steps[index + 1] == step(job_id, following)
                 and index < steps.index(step(job_id, 'Apply e2e-secrets-env')))
 def git_step(job_id):
-    restore = step(job_id, 'Restore the saved git objects')
+    restore = step(job_id, 'git-cache')
+    discard = step(job_id, 'Discard partly restored git objects')
     steps = job(job_id)['steps']
     prefix = '${{ inputs.git-cache-key }}'
     return not (restore['uses'].startswith('actions/cache/restore@')
                 and restore['if'] == "inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''"
                 and restore['continue-on-error'] is True and restore['timeout-minutes'] == 2
                 and restore['with'] == {'path': '.git', 'key': prefix, 'restore-keys': prefix}
-                and steps[steps.index(restore) + 1] == step(job_id, 'Checkout repository'))
+                and discard['if'] == "steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''"
+                and discard['run'] == 'rm -rf .git'
+                and steps[steps.index(restore) + 1:steps.index(restore) + 3] == [discard, step(job_id, 'Checkout repository')])
 problems = eval(os.environ['EXPR'])
 if problems:
     print(problems)

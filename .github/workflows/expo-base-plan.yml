@@ -319,6 +319,7 @@ jobs:
                   esac
 
             - name: Restore the saved git objects
+              id: git-cache
               if: inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''
               continue-on-error: true
               timeout-minutes: 2
@@ -327,7 +328,10 @@ jobs:
                   path: .git
                   key: ${{ inputs.git-cache-key }}
                   restore-keys: ${{ inputs.git-cache-key }}
-
+            - name: Discard partly restored git objects
+              if: steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''
+              shell: bash
+              run: rm -rf .git
             - name: Checkout repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
               with:
