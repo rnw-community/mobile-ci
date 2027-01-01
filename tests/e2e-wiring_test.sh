@@ -37,6 +37,18 @@ def data_step(job_id, source, following):
                 and data['if'].endswith(source + ".e2e-env-job != ''")
                 and steps[index + 1] == step(job_id, following)
                 and index < steps.index(step(job_id, 'Apply e2e-secrets-env')))
+def git_step(job_id):
+    restore = step(job_id, 'git-cache')
+    discard = step(job_id, 'Discard partly restored git objects')
+    steps = job(job_id)['steps']
+    prefix = '${{ inputs.git-cache-key }}'
+    return not (restore['uses'].startswith('actions/cache/restore@')
+                and restore['if'] == "inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''"
+                and restore['continue-on-error'] is True and restore['timeout-minutes'] == 2
+                and restore['with'] == {'path': '.git', 'key': prefix, 'restore-keys': prefix}
+                and discard['if'] == "always() && steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''"
+                and discard['run'] == 'rm -rf .git'
+                and steps[steps.index(restore) + 1:steps.index(restore) + 3] == [discard, step(job_id, 'Checkout repository')])
 problems = eval(os.environ['EXPR'])
 if problems:
     print(problems)
@@ -192,6 +204,18 @@ for pair in 'ios|simulators' 'android|emulators'; do
         not pinned(step('$capture', '$release').get('uses'), 'e2e-suite') and 'release uses',
         {k: v for k, v in step('$capture', '$release')['with'].items() if k in ('mode', 'platform')} != {'mode': 'release', 'platform': '$platform'} and 'release mode',
     ] if p]")"; then pass_case; else fail_case "$out"; fi
+done
+
+for job in 'ios-e2e plan-call' 'android-e2e plan-call' 'ios-e2e e2e' 'android-e2e e2e' 'expo-base-plan plan'; do
+    workflow="${job% *}" job="${job#* }"
+    case_start "$workflow ($job) restores the saved git objects right before its checkout"
+    # shellcheck disable=SC2016 # the literal expressions the workflow must carry.
+    if [ "$job" = plan-call ]; then
+        expression='inputs["git-cache-key"]["default"] != "" or job("plan")["with"].get("git-cache-key") != "${{ inputs.git-cache-key }}"'
+    else
+        expression="git_step('$job')"
+    fi
+    if out="$(check "$REPO_ROOT/.github/workflows/$workflow.yml" "$expression")"; then pass_case; else fail_case "$out"; fi
 done
 
 case_start "every job matrixed over a targets list has a static name and keys its matrix on name with include from the same list"

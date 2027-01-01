@@ -37,7 +37,7 @@ dependencies and build workspace dependencies before lookup. Prefer the
 ```yaml
 - name: Look for a previous pass
   id: verdict
-  uses: rnw-community/mobile-ci/actions/e2e-result-cache@v6.0.1 # v6.0.1
+  uses: rnw-community/mobile-ci/actions/e2e-result-cache@v6.1.0 # v6.1.0
   with:
     platform: ios
     app-dir: apps/mobile

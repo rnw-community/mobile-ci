@@ -269,6 +269,14 @@ on:
                 type: string
                 required: false
                 default: yarn install --immutable
+            git-cache-key:
+                description: >-
+                    Key prefix of an actions/cache entry with the path `.git` that the caller saves on its default
+                    branch. The newest match is restored before the checkout of the plan and e2e jobs, which then
+                    fetches only what is missing. A failed restore never fails the job. Empty (default) restores nothing.
+                type: string
+                required: false
+                default: ''
             install-cache-paths:
                 description: >-
                     Newline-separated paths or globs, relative to the repository root, that install-command's
@@ -547,7 +555,7 @@ jobs:
             android-abi-key: ${{ steps.android-abis.outputs.key-segment }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.1.0 # v6.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Validate the test data inputs
@@ -559,7 +567,7 @@ jobs:
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
-            - uses: rnw-community/mobile-ci/actions/turbo-affected@v6.0.1 # v6.0.1
+            - uses: rnw-community/mobile-ci/actions/turbo-affected@v6.1.0 # v6.1.0
               id: affected
               with:
                   turbo-version: ${{ inputs.turbo-version }}
@@ -657,7 +665,7 @@ jobs:
                   } >> "$GITHUB_OUTPUT"
 
             - name: Validate the e2e call
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v6.1.0 # v6.1.0
               with:
                   mode: validate
                   platform: android
@@ -779,7 +787,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v6.0.1 # v6.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v6.1.0 # v6.1.0
         with:
             control-runner-labels: ${{ inputs.control-runner-labels }}
             runs-on-cache-bypass: ${{ inputs.runs-on-cache-bypass }}
@@ -815,6 +823,7 @@ jobs:
             android-keystore-key-password: ${{ inputs.android-keystore-key-password }}
             node-version: ${{ inputs.node-version }}
             install-command: ${{ inputs.install-command }}
+            git-cache-key: ${{ inputs.git-cache-key }}
             install-cache-paths: ${{ inputs.install-cache-paths }}
             install-cache-key: ${{ inputs.install-cache-key }}
             enable-corepack: ${{ inputs.enable-corepack }}
@@ -849,7 +858,7 @@ jobs:
 
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.1.0 # v6.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Checkout repository
@@ -890,7 +899,7 @@ jobs:
                   done <<< "$BUILD_ENV"
 
             - name: Apply build-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v6.1.0 # v6.1.0
               with:
                   env: ${{ secrets.build-secrets-env }}
                   label: build-secrets-env
@@ -1020,13 +1029,13 @@ jobs:
 
             - name: Restore package manager cache
               id: pm-cache
-              uses: rnw-community/mobile-ci/actions/node-pm-cache@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/node-pm-cache@v6.1.0 # v6.1.0
               with:
                   package-manager: ${{ steps.package-manager.outputs.pm }}
 
             - name: Restore install cache
               id: install-cache
-              uses: rnw-community/mobile-ci/actions/install-cache@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/install-cache@v6.1.0 # v6.1.0
               with:
                   paths: ${{ inputs.install-cache-paths }}
                   key: ${{ inputs.install-cache-key }}
@@ -1072,7 +1081,7 @@ jobs:
 
             - name: build-android-app
               id: build
-              uses: rnw-community/mobile-ci/actions/build-android-app@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/build-android-app@v6.1.0 # v6.1.0
               with:
                   app-dir: ${{ matrix.appDir }}
                   cmdline-tools-version: ${{ inputs.cmdline-tools-version }}
@@ -1095,7 +1104,7 @@ jobs:
 
             - name: expo-base-binary (publish)
               if: github.ref_name == github.event.repository.default_branch && matrix.buildStrategy != 'native'
-              uses: rnw-community/mobile-ci/actions/expo-base-binary@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/expo-base-binary@v6.1.0 # v6.1.0
               with:
                   mode: publish
                   platform: android
@@ -1143,13 +1152,27 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.test-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.1.0 # v6.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Record when the job started
               id: job-start
               shell: bash
               run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+            - name: Restore the saved git objects
+              id: git-cache
+              if: inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''
+              continue-on-error: true
+              timeout-minutes: 2
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .git
+                  key: ${{ inputs.git-cache-key }}
+                  restore-keys: ${{ inputs.git-cache-key }}
+            - name: Discard partly restored git objects
+              if: always() && steps.git-cache.outcome != 'skipped' && steps.git-cache.outputs.cache-matched-key == ''
+              shell: bash
+              run: rm -rf .git
             - name: Checkout repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
               with:
@@ -1163,7 +1186,7 @@ jobs:
                   path: .ci-artifacts/android-e2e-app${{ needs.detect.outputs.artifact-scope }}-${{ matrix.name }}
             - name: Load the test data
               if: inputs.e2e-env-job != ''
-              uses: rnw-community/mobile-ci/actions/job-env@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/job-env@v6.1.0 # v6.1.0
               with:
                   job-name: ${{ inputs.e2e-env-job }}
                   artifact: ${{ inputs.e2e-env-artifact }}
@@ -1181,13 +1204,13 @@ jobs:
                   latest=$((JOB_STARTED_AT + WAIT_TIMEOUT * 60))
                   echo "epoch=$((now < latest ? now : latest))" >> "$GITHUB_OUTPUT"
             - name: Apply e2e-secrets-env
-              uses: rnw-community/mobile-ci/actions/apply-secret-env@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/apply-secret-env@v6.1.0 # v6.1.0
               with:
                   env: ${{ secrets.e2e-secrets-env }}
                   label: e2e-secrets-env
             - name: Run the e2e suite
               id: run
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v6.1.0 # v6.1.0
               with:
                   mode: run
                   platform: android
@@ -1208,7 +1231,7 @@ jobs:
                   simlock-token: ${{ secrets.simlock-token }}
             - name: Release the devices the suite left leased
               if: ${{ always() && steps.run.outcome != 'skipped' }}
-              uses: rnw-community/mobile-ci/actions/e2e-suite@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/e2e-suite@v6.1.0 # v6.1.0
               with:
                   mode: release
                   platform: android
@@ -1238,12 +1261,12 @@ jobs:
                 include: ${{ fromJSON(needs.plan.outputs.cache-targets) }}
         steps:
             - name: Apply RunsOn cache bypass
-              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/runs-on-cache-bypass@v6.1.0 # v6.1.0
               with:
                   enabled: ${{ inputs.runs-on-cache-bypass }}
             - name: Save the successful test contract
               continue-on-error: true
-              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v6.0.1 # v6.0.1
+              uses: rnw-community/mobile-ci/actions/e2e-result-cache@v6.1.0 # v6.1.0
               with:
                   mode: publish
                   platform: android

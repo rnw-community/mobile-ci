@@ -115,6 +115,7 @@ not opt in and retain their existing behavior.
 | `android-keystore-key-password` | string | no | `android` | Key password inside it. |
 | `node-version` | string | no | `22.x` | Node version. |
 | `install-command` | string | no | `yarn install --immutable` | Dependency install command. |
+| `git-cache-key` | string | no | `''` | Key prefix (`git-` for `git-2027-01-01`) of `actions/cache` entries with the path `.git` that you save on your default branch, after a checkout with `persist-credentials: false`: every pull request can read it. The newest match is restored before the checkout of the plan job, which then fetches only what is missing. A failed restore never fails the job, and a workspace that already has a `.git` keeps it. |
 | `install-cache-paths` | string | no | `''` | Newline-separated paths or globs, relative to the repository root, that `install-command`'s dependency scripts download outside the package manager's store (e.g. a postinstall fetching native binaries into its own package directory). Restored before the install, saved after it off pull requests on a miss; a failed restore or save never fails the job. Empty turns it off. See [`install-cache`](../../actions/install-cache/README.md). |
 | `install-cache-key` | string | no | `''` | Key for `install-cache-paths`, prefixed `install-cache-v1-<runner os>-`; set both or neither. Change it whenever the downloaded files change, e.g. with the dependency's version. |
 | `enable-corepack` | boolean | no | `true` | Run `corepack enable` unless the resolved manager is pnpm. |
@@ -175,7 +176,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v6.0.1 # v6.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v6.1.0 # v6.1.0
         with:
             platform: android
             targets: >-
@@ -193,7 +194,7 @@ jobs:
             contents: read
             packages: read
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v6.0.1 # v6.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-base-plan.yml@v6.1.0 # v6.1.0
         with:
             platform: ios
             targets: >-

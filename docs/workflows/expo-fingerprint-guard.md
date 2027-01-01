@@ -105,7 +105,7 @@ jobs:
         permissions:
             contents: read
             pull-requests: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-fingerprint-guard.yml@v6.0.1 # v6.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-fingerprint-guard.yml@v6.1.0 # v6.1.0
         with:
             working-directory: apps/mobile
 ```
@@ -122,7 +122,7 @@ jobs:
         permissions:
             contents: read
             pull-requests: read
-        uses: rnw-community/mobile-ci/.github/workflows/expo-fingerprint-guard.yml@v6.0.1 # v6.0.1
+        uses: rnw-community/mobile-ci/.github/workflows/expo-fingerprint-guard.yml@v6.1.0 # v6.1.0
         with:
             working-directory: packages/app
             platforms: ios,android
