@@ -153,6 +153,14 @@ Every calling job needs a `permissions:` block granting at least what the
 called workflow's jobs request — see the table in
 [docs/examples/README.md](docs/examples/README.md#permissions-at-a-glance).
 
+## What changed in v6.2.x
+
+- **v6.2.0** — `package-manager-cache` on `ios-e2e.yml`, `android-e2e.yml` and `expo-base-plan.yml` (default `true`).
+  Set it to `false` where the registry is faster than the cache: in a large private repository the restore took 24 s
+  and the install after it 9 s, while an install without the cache took 21 s, and 11 s with only the app's packages.
+  The e2e jobs now look for the result of `e2e-env-job` every 10 s instead of every 30 s: up to 360 API calls an hour
+  for each waiting job and each 100 jobs of the run.
+
 ## What changed in v6.1.x
 
 - **v6.1.0** — `git-cache-key` on `ios-e2e.yml`, `android-e2e.yml` and `expo-base-plan.yml`. Save `.git` with
