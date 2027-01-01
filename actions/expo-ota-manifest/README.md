@@ -63,13 +63,13 @@ The runtime versions must be what the development build's own
 `native-fingerprint` hash:
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/ota-runtime-version@v6.1.0 # v6.1.0
+- uses: rnw-community/mobile-ci/actions/ota-runtime-version@v6.2.0 # v6.2.0
   id: runtime
   with:
       app-dir: apps/mobile
       eas-profile: development
 
-- uses: rnw-community/mobile-ci/actions/expo-ota-manifest@v6.1.0 # v6.1.0
+- uses: rnw-community/mobile-ci/actions/expo-ota-manifest@v6.2.0 # v6.2.0
   id: manifest
   with:
       dist-dir: apps/mobile/dist

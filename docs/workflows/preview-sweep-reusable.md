@@ -67,7 +67,7 @@ jobs:
         permissions:
             contents: write
             pull-requests: read
-        uses: rnw-community/mobile-ci/.github/workflows/preview-sweep-reusable.yml@v6.1.0 # v6.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/preview-sweep-reusable.yml@v6.2.0 # v6.2.0
 ```
 
 ### Full
@@ -86,7 +86,7 @@ jobs:
         permissions:
             contents: write
             pull-requests: read
-        uses: rnw-community/mobile-ci/.github/workflows/preview-sweep-reusable.yml@v6.1.0 # v6.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/preview-sweep-reusable.yml@v6.2.0 # v6.2.0
         with:
             release-tag-prefix: ota
             dry-run: false
