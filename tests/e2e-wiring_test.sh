@@ -43,7 +43,7 @@ def git_step(job_id):
     prefix = '${{ inputs.git-cache-key }}'
     return not (restore['uses'].startswith('actions/cache/restore@')
                 and restore['if'] == "inputs.git-cache-key != '' && hashFiles('.git/HEAD') == ''"
-                and restore['continue-on-error'] is True
+                and restore['continue-on-error'] is True and restore['timeout-minutes'] == 2
                 and restore['with'] == {'path': '.git', 'key': prefix, 'restore-keys': prefix}
                 and steps[steps.index(restore) + 1] == step(job_id, 'Checkout repository'))
 problems = eval(os.environ['EXPR'])
