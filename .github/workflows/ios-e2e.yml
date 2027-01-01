@@ -941,6 +941,7 @@ jobs:
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
+                  package-manager-cache: ${{ inputs.package-manager-cache }}
 
             - name: Enable corepack
               if: inputs.enable-corepack && steps.package-manager.outputs.pm != 'pnpm' && steps.package-manager.outputs.pm != 'bun'

@@ -363,6 +363,12 @@ for path in sorted(glob.glob(f'{root}/.github/workflows/*.yml')):
             problems.append('save path/key are not the restore outputs')
         if steps.index(save) < steps.index(restores[0]):
             problems.append('save runs before restore')
+        if 'inputs.package-manager-cache' in str(restores[0].get('if', '')):
+            if 'inputs.package-manager-cache' not in cond:
+                problems.append('save ignores package-manager-cache')
+            for node in (s for s in steps if str(s.get('uses', '')).startswith('actions/setup-node@')):
+                if (node.get('with') or {}).get('package-manager-cache') != '${{ inputs.package-manager-cache }}':
+                    problems.append('setup-node ignores package-manager-cache')
         if problems:
             bad.append(f"{where}: {', '.join(problems)}")
 print('\n'.join(bad))

@@ -8,8 +8,8 @@ load later and win over an entry of the same name. Needs `curl` and `jq`.
 - The waiting job keeps its runner, and in the e2e workflows its turn in
   `e2e-concurrency-group`. Run the awaited job, and what it needs, on other
   runners than the waiting job, or waiting jobs can fill the pool it needs.
-- It looks every 10 s: up to 360 API calls an hour for each waiting job and each
-  100 jobs of the run, from the rate limit of `github-token`.
+- It looks every 10 s for 15 minutes, then every 30 s: up to 180 API calls in the
+  first hour for each waiting job and each 100 jobs of the run.
 - The artifact is read from GitHub. Upload it from a runner that stores
   artifacts there, such as `ubuntu-latest`.
 
