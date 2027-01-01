@@ -56,7 +56,7 @@ contract and what the ignore list does and does not cover.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/expo-native-key@v6.0.1 # v6.0.1
+- uses: rnw-community/mobile-ci/actions/expo-native-key@v6.1.0 # v6.1.0
   id: key
   with:
       platform: ios

@@ -90,7 +90,7 @@ The API key needs the App Manager role (or Admin).
       printf '%s' "$ASC_API_KEY" > "$RUNNER_TEMP/asc-api-key.p8"
       chmod 600 "$RUNNER_TEMP/asc-api-key.p8"
 
-- uses: rnw-community/mobile-ci/actions/app-store-release@v6.0.1 # v6.0.1
+- uses: rnw-community/mobile-ci/actions/app-store-release@v6.1.0 # v6.1.0
   with:
       app-id: '6449440933'
       version: 2.35.0
