@@ -32,7 +32,7 @@ any build starts and then runs this action. Both share
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/assert-distinct-fingerprints@v6.1.0 # v6.1.0
+- uses: rnw-community/mobile-ci/actions/assert-distinct-fingerprints@v6.2.0 # v6.2.0
   with:
       platform: ios
       plans: >-

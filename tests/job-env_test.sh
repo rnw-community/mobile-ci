@@ -29,7 +29,7 @@ for scenario in success failure skipped api-error delayed second-page timeout; d
             *) conclusion=$SCENARIO ;;
         esac
         echo "{\"jobs\":[{\"name\":\"Seed other\",\"status\":\"completed\",\"conclusion\":\"failure\"},{\"name\":\"Seed\",\"status\":\"completed\",\"conclusion\":\"$conclusion\",\"html_url\":\"https://example.org/job\"}]}"'
-    stub "$dir" sleep "[ \"\$1\" = 30 ] && [ ! -f slept ] && touch slept"
+    stub "$dir" sleep "[ \"\$1\" = 10 ] && [ ! -f slept ] && touch slept"
     minutes=1
     if [ "$scenario" = timeout ]; then minutes=0; fi
     run_step "$dir" JOB_NAME=Seed TIMEOUT_MINUTES="$minutes" GH_TOKEN=token GITHUB_API_URL=https://api.example.org GITHUB_REPOSITORY=org/app GITHUB_RUN_ID=42 SCENARIO="$scenario"

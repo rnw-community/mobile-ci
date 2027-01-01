@@ -8,6 +8,8 @@ load later and win over an entry of the same name. Needs `curl` and `jq`.
 - The waiting job keeps its runner, and in the e2e workflows its turn in
   `e2e-concurrency-group`. Run the awaited job, and what it needs, on other
   runners than the waiting job, or waiting jobs can fill the pool it needs.
+- It looks every 10 s for 15 minutes, then every 30 s: up to 180 API calls in the
+  first hour for each waiting job and each 100 jobs of the run.
 - The artifact is read from GitHub. Upload it from a runner that stores
   artifacts there, such as `ubuntu-latest`.
 
@@ -23,7 +25,7 @@ No outputs. The action appends validated entries to `GITHUB_ENV`.
 ## Example
 
 ```yaml
-- uses: rnw-community/mobile-ci/actions/job-env@v6.1.0 # v6.1.0
+- uses: rnw-community/mobile-ci/actions/job-env@v6.2.0 # v6.2.0
   with:
       job-name: Seed tests
       artifact: test-data
@@ -56,7 +58,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.1.0 # v6.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.2.0 # v6.2.0
         with:
             targets: >-
                 [{"name":"app","appDir":"apps/mobile","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.app","prebuildCommand":"npx expo prebuild -p ios"}]

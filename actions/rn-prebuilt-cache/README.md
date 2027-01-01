@@ -28,7 +28,7 @@ tarballs there. The `ios-e2e`,
 ```yaml
 - name: Restore the React Native prebuilt cache
   id: rn-prebuilts
-  uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v6.1.0 # v6.1.0
+  uses: rnw-community/mobile-ci/actions/rn-prebuilt-cache@v6.2.0 # v6.2.0
   with:
       app-dir: apps/mobile
 # ... pod install / build-ios-app ...

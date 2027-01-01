@@ -23,7 +23,7 @@ floating on `v1` is handed a breaking change it did not opt into. Pin to an
 exact `vX.Y.Z` tag instead of a sliding tag only if you need to freeze against
 upstream drift entirely.
 
-**Release status:** `v6` is current; `v6.1.0` is the latest release, `v5` stays frozen at `v5.4.0`, `v4` at `v4.20.1`, `v3`
+**Release status:** `v6` is current; `v6.2.0` is the latest release, `v5` stays frozen at `v5.4.0`, `v4` at `v4.20.1`, `v3`
 remains frozen at `v3.3.2`, `v2` at `v2.3.0` and `v1` at `v1.23.1` (see [RELEASE.md](RELEASE.md)
 for the full procedure). Consumers pin to `@v6` for the latest compatible
 release or to an exact `@vX.Y.Z` tag to freeze the dependency entirely; pinning

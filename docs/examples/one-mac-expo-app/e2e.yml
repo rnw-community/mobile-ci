@@ -24,7 +24,7 @@ jobs:
             contents: read
             packages: write
             actions: read
-        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.1.0 # v6.1.0
+        uses: rnw-community/mobile-ci/.github/workflows/ios-e2e.yml@v6.2.0 # v6.2.0
         with:
             targets: >-
                 [{"name":"app","appDir":".","workspace":"MyApp.xcworkspace","scheme":"MyApp","appId":"com.example.myapp","prebuildCommand":"npx expo prebuild -p ios"}]
