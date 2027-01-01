@@ -155,10 +155,10 @@ called workflow's jobs request — see the table in
 
 ## What changed in v6.1.x
 
-- **v6.1.0** — `git-cache-key` on `ios-e2e.yml`, `android-e2e.yml` and `expo-base-plan.yml`. Save `.git` with `actions/cache/save`
-  on your default branch and pass the key's prefix: the plan and e2e jobs restore it before their checkout
-  and fetch only what is missing. In a large private repository a checkout went from about 30 s to 12 s on
-  8 vCPUs and from 34 s to 14 s on 2.
+- **v6.1.0** — `git-cache-key` on `ios-e2e.yml`, `android-e2e.yml` and `expo-base-plan.yml`. Save `.git` with
+  `actions/cache/save` on your default branch, after a checkout with `persist-credentials: false` because every
+  pull request can read the entry, and pass the key's prefix: the plan and e2e jobs restore it before their
+  checkout and fetch only what is missing. In a large private repository a checkout went from about 34 s to 13 s.
 
 ## What changed in v6.0.0
 
