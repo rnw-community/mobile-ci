@@ -587,6 +587,7 @@ jobs:
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.node-version }}
+                  package-manager-cache: ${{ inputs.package-manager-cache }}
             - uses: rnw-community/mobile-ci/actions/turbo-affected@v6.1.0 # v6.1.0
               id: affected
               with:
@@ -1203,6 +1204,7 @@ jobs:
             - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: ${{ inputs.e2e-node-version }}
+                  package-manager-cache: ${{ inputs.package-manager-cache }}
             - name: Download the app from this runner's artifact store
               id: app-local
               continue-on-error: true

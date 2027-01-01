@@ -366,15 +366,34 @@ for path in sorted(glob.glob(f'{root}/.github/workflows/*.yml')):
         if 'inputs.package-manager-cache' in str(restores[0].get('if', '')):
             if 'inputs.package-manager-cache' not in cond:
                 problems.append('save ignores package-manager-cache')
-            for node in (s for s in steps if str(s.get('uses', '')).startswith('actions/setup-node@')):
-                if (node.get('with') or {}).get('package-manager-cache') != '${{ inputs.package-manager-cache }}':
-                    problems.append('setup-node ignores package-manager-cache')
         if problems:
             bad.append(f"{where}: {', '.join(problems)}")
 print('\n'.join(bad))
 PYTHON
 )"
 assert_equals '' "$missing" 'jobs with a missing or misconfigured save' && pass_case
+
+case_start 'every setup-node of a workflow with a package-manager-cache input follows that input'
+ignoring="$(WORKFLOW_ROOT="$REPO_ROOT" python3 - <<'PYTHON'
+import glob
+import os
+
+import yaml
+
+root = os.environ['WORKFLOW_ROOT']
+bad = []
+for path in sorted(glob.glob(f'{root}/.github/workflows/*.yml')):
+    text = open(path, encoding='utf-8').read()
+    if 'inputs.package-manager-cache' not in text:
+        continue
+    for job_id, job in yaml.safe_load(text).get('jobs', {}).items():
+        for step in job.get('steps', []):
+            if str(step.get('uses', '')).startswith('actions/setup-node@') and (step.get('with') or {}).get('package-manager-cache') != '${{ inputs.package-manager-cache }}':
+                bad.append(f'{os.path.basename(path)}:{job_id}')
+print('\n'.join(bad))
+PYTHON
+)"
+assert_equals '' "$ignoring" 'jobs whose setup-node ignores package-manager-cache' && pass_case
 
 case_start 'every job that resolves a package manager and installs restores node-pm-cache before the install'
 uncached="$(WORKFLOW_ROOT="$REPO_ROOT" python3 - <<'PYTHON'
