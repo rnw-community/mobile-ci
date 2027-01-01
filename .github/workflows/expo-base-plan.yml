@@ -203,6 +203,14 @@ on:
                 type: string
                 required: false
                 default: yarn install --immutable
+            git-cache-key:
+                description: >-
+                    Key prefix of an actions/cache entry with the path `.git` that the caller saves on its default
+                    branch. The newest match is restored before the checkout of the plan job, which then
+                    fetches only what is missing. A failed restore never fails the job. Empty (default) restores nothing.
+                type: string
+                required: false
+                default: ''
             install-cache-paths:
                 description: >-
                     Newline-separated paths or globs, relative to the repository root, that install-command's
@@ -309,6 +317,15 @@ jobs:
                       exit 1
                       ;;
                   esac
+
+            - name: Restore the saved git objects
+              if: inputs.git-cache-key != ''
+              continue-on-error: true
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .git
+                  key: ${{ inputs.git-cache-key }}${{ github.run_id }}
+                  restore-keys: ${{ inputs.git-cache-key }}
 
             - name: Checkout repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
